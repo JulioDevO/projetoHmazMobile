@@ -1,5 +1,5 @@
 import { Tabs } from 'expo-router';
-import { LayoutDashboard, KanbanSquare, Users } from 'lucide-react-native';
+import { LayoutDashboard, KanbanSquare, Users, Wrench } from 'lucide-react-native';
 
 export default function TabsLayout() {
   return (
@@ -30,6 +30,13 @@ export default function TabsLayout() {
         options={{
           title: 'Kanban',
           tabBarIcon: ({ color, size }) => <KanbanSquare color={color} size={size} />,
+        }}
+      />
+      <Tabs.Screen
+        name="maquinas"
+        options={{
+          title: 'Máquinas',
+          tabBarIcon: ({ color, size }) => <Wrench color={color} size={size} />,
         }}
       />
       <Tabs.Screen

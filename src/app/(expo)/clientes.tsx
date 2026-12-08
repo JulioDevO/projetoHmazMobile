@@ -1,29 +1,30 @@
-import React, { useState, useEffect } from 'react';
 import {
-  View,
-  Text,
-  ScrollView,
-  TouchableOpacity,
-  Modal,
-  TextInput,
-  KeyboardAvoidingView,
-  Platform,
-} from 'react-native';
-import {
-  Plus,
-  X,
-  ChevronDown,
-  ChevronUp,
-  Phone,
-  MapPin,
   Building2,
-  Search,
-  Edit3,
-  Trash2,
-  PackageCheck,
-  Sun,
+  Edit2,
+  MapPin,
   Moon,
-} from 'lucide-react-native';
+  PackageCheck,
+  Plus,
+  Search,
+  Sun,
+  Users,
+  X,
+} from "lucide-react-native";
+import { useCallback, useEffect, useState } from "react";
+import {
+  ActivityIndicator,
+  Alert,
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
+  RefreshControl,
+  ScrollView,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
+} from "react-native";
+import { supabase } from "../../lib/supabase";
 
 // --- SINCRONIZADOR GLOBAL DE TEMA (CLARO / ESCURO) ---
 const globalTheme = globalThis as unknown as {
@@ -54,188 +55,219 @@ function useGlobalTheme() {
 
   return { isDark, toggleTheme };
 }
-// -----------------------------------------------------
 
-interface Cliente {
-  id: string;
-  codigo: string;
-  nome: string;
-  responsavel: string;
-  telefone: string;
-  localizacao: string;
-  pedidosAtivos: number;
-  segmento: string;
+function formatarCpfCnpj(valor: string): string {
+  const numeros = valor.replace(/\D/g, "").slice(0, 14);
+  if (numeros.length <= 11) {
+    return numeros
+      .replace(/(\d{3})(\d)/, "$1.$2")
+      .replace(/(\d{3})(\d)/, "$1.$2")
+      .replace(/(\d{3})(\d{1,2})$/, "$1-$2");
+  }
+  return numeros
+    .replace(/^(\d{2})(\d)/, "$1.$2")
+    .replace(/^(\d{2})\.(\d{3})(\d)/, "$1.$2.$3")
+    .replace(/\.(\d{3})(\d)/, ".$1/$2")
+    .replace(/(\d{4})(\d)/, "$1-$2");
 }
 
-const CLIENTES_INICIAIS: Cliente[] = [
-  {
-    id: '1',
-    codigo: '#CLI-01',
-    nome: 'Agropecuária São José',
-    responsavel: 'Carlos Eduardo',
-    telefone: '(83) 99912-3456',
-    localizacao: 'Campina Grande - PB',
-    pedidosAtivos: 2,
-    segmento: 'Nutrição Animal',
-  },
-  {
-    id: '2',
-    codigo: '#CLI-02',
-    nome: 'Cooperativa Seridó',
-    responsavel: 'Fernanda Lima',
-    telefone: '(83) 99845-6789',
-    localizacao: 'Junco do Seridó - PB',
-    pedidosAtivos: 1,
-    segmento: 'Beneficiamento de Grãos',
-  },
-  {
-    id: '3',
-    codigo: '#CLI-03',
-    nome: 'Fazenda Boa Vista',
-    responsavel: 'Roberto Alves',
-    telefone: '(83) 99654-3210',
-    localizacao: 'Patos - PB',
-    pedidosAtivos: 1,
-    segmento: 'Pecuária de Corte',
-  },
-  {
-    id: '4',
-    codigo: '#CLI-04',
-    nome: 'Granja Santa Clara',
-    responsavel: 'Mariana Costa',
-    telefone: '(83) 99123-9876',
-    localizacao: 'Queimadas - PB',
-    pedidosAtivos: 1,
-    segmento: 'Avicultura',
-  },
-  {
-    id: '5',
-    codigo: '#CLI-05',
-    nome: 'Agro Industrial Norte',
-    responsavel: 'João Pedro',
-    telefone: '(84) 99876-5432',
-    localizacao: 'Caicó - RN',
-    pedidosAtivos: 0,
-    segmento: 'Agroindústria',
-  },
-];
+interface Cliente {
+  id: number;
+  nome: string;
+  documento?: string;
+  email?: string;
+  cidade?: string;
+  totalPedidos: number;
+}
 
 export default function ClientesScreen() {
   const { isDark, toggleTheme } = useGlobalTheme();
-  const [clientes, setClientes] = useState<Cliente[]>(CLIENTES_INICIAIS);
-  const [cardExpandidoId, setCardExpandidoId] = useState<string | null>('1');
-  const [busca, setBusca] = useState('');
+  const [clientes, setClientes] = useState<Cliente[]>([]);
+  const [loading, setLoading] = useState<boolean>(true);
+  const [refreshing, setRefreshing] = useState<boolean>(false);
+  const [busca, setBusca] = useState<string>("");
 
-  // Estados do Modal
-  const [modalVisible, setModalVisible] = useState(false);
-  const [clienteEditandoId, setClienteEditandoId] = useState<string | null>(null);
-  const [nome, setNome] = useState('');
-  const [responsavel, setResponsavel] = useState('');
-  const [telefone, setTelefone] = useState('');
-  const [localizacao, setLocalizacao] = useState('');
-  const [segmento, setSegmento] = useState('');
+  // Estados do Modal (Criar / Editar)
+  const [modalVisible, setModalVisible] = useState<boolean>(false);
+  const [clienteEditando, setClienteEditando] = useState<Cliente | null>(null);
+  const [nome, setNome] = useState<string>("");
+  const [documento, setDocumento] = useState<string>("");
+  const [email, setEmail] = useState<string>("");
+  const [cidade, setCidade] = useState<string>("");
+  const [salvando, setSalvando] = useState<boolean>(false);
 
-  const toggleExpandir = (id: string) => {
-    setCardExpandidoId((prev) => (prev === id ? null : id));
-  };
+  const carregarClientes = useCallback(async () => {
+    try {
+      let { data: clientesData, error: errClientes } = await supabase
+        .from("clientes")
+        .select("*")
+        .order("nome", { ascending: true });
 
-  const abrirModalNovo = () => {
-    setClienteEditandoId(null);
-    setNome('');
-    setResponsavel('');
-    setTelefone('');
-    setLocalizacao('');
-    setSegmento('');
-    setModalVisible(true);
-  };
+      if (errClientes) {
+        const fallback = await supabase
+          .from("clientes")
+          .select("*")
+          .order("id", { ascending: true });
 
-  const abrirModalEditar = (cliente: Cliente) => {
-    setClienteEditandoId(cliente.id);
-    setNome(cliente.nome);
-    setResponsavel(cliente.responsavel);
-    setTelefone(cliente.telefone);
-    setLocalizacao(cliente.localizacao);
-    setSegmento(cliente.segmento);
-    setModalVisible(true);
-  };
+        if (fallback.error) {
+          throw fallback.error;
+        } else {
+          clientesData = fallback.data;
+        }
+      }
 
-  const handleSalvarCliente = () => {
-    if (!nome.trim()) return;
+      const { data: pedidosData } = await supabase
+        .from("pedidos")
+        .select("cliente, status");
 
-    if (clienteEditandoId) {
-      setClientes((prev) =>
-        prev.map((item) =>
-          item.id === clienteEditandoId
-            ? {
-                ...item,
-                nome: nome.trim(),
-                responsavel: responsavel.trim() || 'Não informado',
-                telefone: telefone.trim() || '(83) 99999-0000',
-                localizacao: localizacao.trim() || 'Campina Grande - PB',
-                segmento: segmento.trim() || 'Agroindústria',
-              }
-            : item
-        )
+      const clientesComContagem: Cliente[] = (clientesData || []).map(
+        (c: any) => {
+          const nomeCliente =
+            c.nome ||
+            c.razao_social ||
+            c.nome_fantasia ||
+            c.cliente ||
+            "Sem nome";
+          const docBruto = c.documento || c.cpf_cnpj || c.cnpj || c.cpf || "";
+          const docCliente = docBruto ? formatarCpfCnpj(String(docBruto)) : "";
+          const emailCliente = c.email || "";
+          const cidadeCliente = c.cidade || "";
+
+          const contagemConcluidos = (pedidosData || []).filter(
+            (p: any) =>
+              (p.cliente === nomeCliente ||
+                p.cliente === String(c.id) ||
+                p.cliente === c.nome) &&
+              (p.status === "Concluído" || p.status === "Concluido"),
+          ).length;
+
+          return {
+            id: c.id,
+            nome: nomeCliente,
+            documento: docCliente,
+            email: emailCliente,
+            cidade: cidadeCliente,
+            totalPedidos: contagemConcluidos,
+          };
+        },
       );
-    } else {
-      const novoCliente: Cliente = {
-        id: String(Date.now()),
-        codigo: `#CLI-0${clientes.length + 1}`,
-        nome: nome.trim(),
-        responsavel: responsavel.trim() || 'Não informado',
-        telefone: telefone.trim() || '(83) 99999-0000',
-        localizacao: localizacao.trim() || 'Campina Grande - PB',
-        pedidosAtivos: 0,
-        segmento: segmento.trim() || 'Agroindústria',
-      };
 
-      setClientes((prev) => [novoCliente, ...prev]);
-      setCardExpandidoId(novoCliente.id);
+      clientesComContagem.sort((a, b) => b.totalPedidos - a.totalPedidos);
+      setClientes(clientesComContagem);
+    } catch (err: any) {
+      console.error("Erro ao carregar clientes:", err?.message || err);
+      Alert.alert(
+        "Erro de conexão",
+        "Não foi possível carregar os clientes do Supabase.",
+      );
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    carregarClientes();
+  }, [carregarClientes]);
+
+  const onRefresh = () => {
+    setRefreshing(true);
+    carregarClientes();
+  };
+
+  const abrirModal = (cliente: Cliente | null = null) => {
+    if (cliente) {
+      setClienteEditando(cliente);
+      setNome(cliente.nome || "");
+      setDocumento(cliente.documento ? formatarCpfCnpj(cliente.documento) : "");
+      setEmail(cliente.email || "");
+      setCidade(cliente.cidade || "");
+    } else {
+      setClienteEditando(null);
+      setNome("");
+      setDocumento("");
+      setEmail("");
+      setCidade("");
+    }
+    setModalVisible(true);
+  };
+
+  const handleSalvarCliente = async () => {
+    if (!nome.trim()) {
+      Alert.alert("Campo obrigatório", "Informe o nome da empresa ou cliente.");
+      return;
     }
 
-    setModalVisible(false);
-  };
+    setSalvando(true);
+    try {
+      const payload = {
+        nome: nome.trim(),
+        documento: documento.trim() ? formatarCpfCnpj(documento.trim()) : null,
+        email: email.trim() || null,
+        cidade: cidade.trim() || null,
+      };
 
-  const handleRemoverCliente = (id: string) => {
-    setClientes((prev) => prev.filter((item) => item.id !== id));
+      if (clienteEditando) {
+        const { error } = await supabase
+          .from("clientes")
+          .update(payload)
+          .eq("id", clienteEditando.id);
+        if (error) throw error;
+      } else {
+        const { error } = await supabase.from("clientes").insert([payload]);
+        if (error) throw error;
+      }
+
+      setModalVisible(false);
+      await carregarClientes();
+    } catch (err: any) {
+      console.error("Erro ao salvar cliente:", err.message);
+      Alert.alert(
+        "Erro ao salvar",
+        err.message || "Não foi possível guardar os dados do cliente.",
+      );
+    } finally {
+      setSalvando(false);
+    }
   };
 
   const clientesFiltrados = clientes.filter(
     (c) =>
       c.nome.toLowerCase().includes(busca.toLowerCase()) ||
-      c.localizacao.toLowerCase().includes(busca.toLowerCase()) ||
-      c.responsavel.toLowerCase().includes(busca.toLowerCase())
+      (c.documento && c.documento.includes(busca)) ||
+      `#cli-${c.id}`.includes(busca.toLowerCase()),
   );
 
   // Classes dinâmicas do Tema Global
-  const bgTela = isDark ? 'bg-slate-950' : 'bg-slate-100';
-  const bgCard = isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-100';
-  const bgSubCard = isDark ? 'bg-slate-800/80' : 'bg-slate-50';
-  const textoTitulo = isDark ? 'text-white' : 'text-slate-800';
-  const textoSub = isDark ? 'text-slate-400' : 'text-slate-500';
-  const bgModal = isDark ? 'bg-slate-900' : 'bg-white';
+  const bgTela = isDark ? "bg-slate-950" : "bg-slate-100";
+  const bgCard = isDark
+    ? "bg-slate-900 border-slate-800"
+    : "bg-white border-slate-200";
+  const textoTitulo = isDark ? "text-white" : "text-slate-800";
+  const textoSub = isDark ? "text-slate-400" : "text-slate-500";
+  const bgModal = isDark ? "bg-slate-900" : "bg-white";
   const bgInput = isDark
-    ? 'bg-slate-800 border-slate-700 text-white'
-    : 'bg-slate-50 border-slate-200 text-slate-800';
+    ? "bg-slate-800 border-slate-700 text-white"
+    : "bg-slate-50 border-slate-200 text-slate-800";
 
   return (
     <View className={`flex-1 ${bgTela}`}>
-      {/* Cabeçalho da Tela */}
-      <View className="bg-slate-900 pt-12 pb-6 px-6 rounded-b-3xl shadow-md">
+      {/* Cabeçalho */}
+      <View className="bg-slate-900 pt-12 pb-5 px-6 rounded-b-3xl shadow-md">
         <View className="flex-row justify-between items-center mb-4">
           <View>
             <Text className="text-slate-400 text-xs font-semibold uppercase tracking-wider">
-              Diretório Comercial • Hmaz
+              Carteira Comercial • Hmaz
             </Text>
             <Text className="text-white text-2xl font-bold mt-0.5">
-              Carteira de Clientes
+              Clientes
             </Text>
           </View>
 
           <View className="flex-row items-center gap-2.5">
-            <View className="bg-emerald-500/20 border border-emerald-500/30 px-3 py-1.5 rounded-full">
-              <Text className="text-emerald-400 text-xs font-bold">
-                {clientes.length} Parceiros
+            <View className="bg-blue-600/20 border border-blue-500/30 px-3 py-1.5 rounded-full">
+              <Text className="text-blue-400 text-xs font-bold">
+                {clientes.length} Empresas
               </Text>
             </View>
 
@@ -244,8 +276,8 @@ export default function ClientesScreen() {
               onPress={toggleTheme}
               className={`p-2 rounded-xl border ${
                 isDark
-                  ? 'bg-amber-500/20 border-amber-500/40'
-                  : 'bg-slate-800 border-slate-700'
+                  ? "bg-amber-500/20 border-amber-500/40"
+                  : "bg-slate-800 border-slate-700"
               }`}
             >
               {isDark ? (
@@ -261,141 +293,133 @@ export default function ClientesScreen() {
         <View className="flex-row items-center bg-slate-800 border border-slate-700 rounded-xl px-3.5 py-2.5">
           <Search size={18} color="#94a3b8" />
           <TextInput
-            placeholder="Pesquisar por empresa, responsável ou cidade..."
+            placeholder="Pesquisar cliente por nome ou CNPJ..."
             placeholderTextColor="#64748b"
             value={busca}
             onChangeText={setBusca}
             className="flex-1 text-white text-sm ml-2.5"
           />
           {busca.length > 0 && (
-            <TouchableOpacity onPress={() => setBusca('')}>
+            <TouchableOpacity onPress={() => setBusca("")}>
               <X size={16} color="#94a3b8" />
             </TouchableOpacity>
           )}
         </View>
       </View>
 
-      {/* Lista Vertical de Clientes */}
-      <ScrollView
-        showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 16, paddingBottom: 100 }}
-      >
-        {clientesFiltrados.length === 0 ? (
-          <View
-            className={`rounded-2xl p-8 items-center justify-center border border-dashed mt-4 ${
-              isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-300'
-            }`}
-          >
-            <Text className="text-slate-400 text-sm font-medium">
-              Nenhum cliente encontrado para "{busca}"
-            </Text>
-          </View>
-        ) : (
-          clientesFiltrados.map((cliente) => {
-            const expandido = cardExpandidoId === cliente.id;
-
-            return (
-              <TouchableOpacity
+      {loading ? (
+        <View className="flex-1 items-center justify-center">
+          <ActivityIndicator size="large" color="#2563eb" />
+          <Text className={`mt-3 text-sm font-medium ${textoSub}`}>
+            Carregando clientes do banco...
+          </Text>
+        </View>
+      ) : (
+        <ScrollView
+          contentContainerStyle={{ padding: 16, paddingBottom: 100 }}
+          showsVerticalScrollIndicator={false}
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={onRefresh}
+              tintColor="#2563eb"
+            />
+          }
+        >
+          {clientesFiltrados.length === 0 ? (
+            <View
+              className={`rounded-2xl p-8 items-center justify-center border border-dashed mt-4 ${
+                isDark
+                  ? "bg-slate-900/50 border-slate-800"
+                  : "bg-white border-slate-300"
+              }`}
+            >
+              <Users size={32} color="#64748b" />
+              <Text className={`text-base font-semibold mt-3 ${textoTitulo}`}>
+                Nenhum cliente encontrado
+              </Text>
+              <Text className={`text-xs text-center mt-1 ${textoSub}`}>
+                {busca
+                  ? "Tente buscar por outro nome ou CNPJ."
+                  : "Cadastre um novo cliente no botão abaixo."}
+              </Text>
+            </View>
+          ) : (
+            clientesFiltrados.map((cliente) => (
+              <View
                 key={cliente.id}
-                activeOpacity={0.85}
-                onPress={() => toggleExpandir(cliente.id)}
-                className={`rounded-2xl p-4 mb-3.5 shadow-sm border ${bgCard}`}
+                className={`rounded-2xl p-4 mb-3 border shadow-sm ${bgCard}`}
               >
                 <View className="flex-row justify-between items-start">
-                  <View className="flex-row items-center flex-1 pr-2">
-                    <View className="w-11 h-11 rounded-xl bg-blue-500/15 border border-blue-500/20 items-center justify-center mr-3">
+                  <View className="flex-row items-start flex-1 pr-2">
+                    <View
+                      className={`p-2.5 rounded-xl mr-3 ${
+                        isDark ? "bg-slate-800" : "bg-blue-50"
+                      }`}
+                    >
                       <Building2 size={20} color="#3b82f6" />
                     </View>
                     <View className="flex-1">
-                      <View className="flex-row items-center gap-2">
-                        <Text className="text-xs font-bold text-slate-400">
-                          {cliente.codigo}
-                        </Text>
-                        <View className={`px-2 py-0.5 rounded-md ${isDark ? 'bg-slate-800' : 'bg-slate-100'}`}>
-                          <Text className={`text-[11px] font-semibold ${textoSub}`}>
-                            {cliente.segmento}
-                          </Text>
-                        </View>
-                      </View>
-                      <Text className={`text-base font-bold mt-0.5 ${textoTitulo}`}>
+                      <Text className={`text-base font-bold ${textoTitulo}`}>
                         {cliente.nome}
                       </Text>
-                      <Text className={`text-xs font-medium ${textoSub}`}>
-                        Resp: {cliente.responsavel}
+                      <Text className={`text-xs mt-0.5 ${textoSub}`}>
+                        {cliente.documento || "CNPJ não informado"}
                       </Text>
+                      {cliente.email ? (
+                        <Text className={`text-xs mt-0.5 ${textoSub}`}>
+                          {cliente.email}
+                        </Text>
+                      ) : null}
                     </View>
                   </View>
 
-                  <View className={`p-1.5 rounded-lg mt-1 ${isDark ? 'bg-slate-800' : 'bg-slate-100'}`}>
-                    {expandido ? (
-                      <ChevronUp size={16} color={isDark ? '#cbd5e1' : '#475569'} />
-                    ) : (
-                      <ChevronDown size={16} color={isDark ? '#cbd5e1' : '#475569'} />
-                    )}
-                  </View>
+                  <TouchableOpacity
+                    onPress={() => abrirModal(cliente)}
+                    className={`p-2 rounded-xl ${
+                      isDark ? "bg-slate-800" : "bg-slate-100"
+                    }`}
+                  >
+                    <Edit2 size={16} color={isDark ? "#cbd5e1" : "#475569"} />
+                  </TouchableOpacity>
                 </View>
 
-                {expandido && (
-                  <View className={`mt-3.5 pt-3.5 border-t ${isDark ? 'border-slate-800' : 'border-slate-100'}`}>
-                    <View className={`rounded-xl p-3 mb-3 ${bgSubCard}`}>
-                      <View className="flex-row items-center mb-2">
-                        <Phone size={14} color="#3b82f6" />
-                        <Text className={`text-xs ml-2 font-semibold ${textoSub}`}>
-                          Telefone / WhatsApp: {cliente.telefone}
-                        </Text>
-                      </View>
-
-                      <View className="flex-row items-center mb-2">
-                        <MapPin size={14} color="#10b981" />
-                        <Text className={`text-xs ml-2 font-semibold ${textoSub}`}>
-                          Localização: {cliente.localizacao}
-                        </Text>
-                      </View>
-
-                      <View className="flex-row items-center">
-                        <PackageCheck size={14} color="#f59e0b" />
-                        <Text className={`text-xs ml-2 font-semibold ${textoSub}`}>
-                          Pedidos no Kanban: {cliente.pedidosAtivos} em andamento
-                        </Text>
-                      </View>
-                    </View>
-
-                    <View className="flex-row gap-2">
-                      <TouchableOpacity
-                        onPress={() => abrirModalEditar(cliente)}
-                        className="flex-1 bg-blue-600 py-2.5 px-3 rounded-xl flex-row items-center justify-center"
-                      >
-                        <Edit3 size={14} color="#FFFFFF" />
-                        <Text className="text-white text-xs font-bold ml-1.5">
-                          Editar Dados
-                        </Text>
-                      </TouchableOpacity>
-
-                      <TouchableOpacity
-                        onPress={() => handleRemoverCliente(cliente.id)}
-                        className="bg-rose-500/15 border border-rose-500/30 py-2.5 px-3.5 rounded-xl items-center justify-center"
-                      >
-                        <Trash2 size={15} color="#f43f5e" />
-                      </TouchableOpacity>
-                    </View>
+                <View
+                  className={`flex-row justify-between items-center mt-3 pt-3 border-t ${
+                    isDark ? "border-slate-800" : "border-slate-100"
+                  }`}
+                >
+                  <View className="flex-row items-center">
+                    <MapPin size={14} color="#64748b" />
+                    <Text className={`text-xs ml-1.5 font-medium ${textoSub}`}>
+                      {cliente.cidade || "Cidade não informada"}
+                    </Text>
                   </View>
-                )}
-              </TouchableOpacity>
-            );
-          })
-        )}
-      </ScrollView>
+
+                  <View className="flex-row items-center bg-emerald-500/15 px-2.5 py-1 rounded-full">
+                    <PackageCheck size={13} color="#10b981" />
+                    <Text className="text-emerald-500 text-xs font-bold ml-1">
+                      {cliente.totalPedidos}{" "}
+                      {cliente.totalPedidos === 1 ? "concluído" : "concluídos"}
+                    </Text>
+                  </View>
+                </View>
+              </View>
+            ))
+          )}
+        </ScrollView>
+      )}
 
       {/* Botão Flutuante (FAB) */}
       <TouchableOpacity
         activeOpacity={0.9}
-        onPress={abrirModalNovo}
+        onPress={() => abrirModal()}
         className="absolute bottom-6 right-6 w-14 h-14 bg-blue-600 rounded-full items-center justify-center shadow-lg elevation-5"
       >
         <Plus color="#FFFFFF" size={28} />
       </TouchableOpacity>
 
-      {/* Modal de Cadastro e Edição de Cliente */}
+      {/* Modal de Criar / Editar Cliente */}
       <Modal
         animationType="slide"
         transparent={true}
@@ -403,7 +427,7 @@ export default function ClientesScreen() {
         onRequestClose={() => setModalVisible(false)}
       >
         <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          behavior={Platform.OS === "ios" ? "padding" : "height"}
           className="flex-1 justify-end bg-black/60"
         >
           <View className={`rounded-t-3xl p-6 shadow-2xl ${bgModal}`}>
@@ -413,22 +437,22 @@ export default function ClientesScreen() {
                   <Building2 size={20} color="#3b82f6" />
                 </View>
                 <Text className={`text-xl font-bold ${textoTitulo}`}>
-                  {clienteEditandoId ? 'Editar Cliente' : 'Novo Cliente'}
+                  {clienteEditando ? "Editar Cliente" : "Novo Cliente"}
                 </Text>
               </View>
               <TouchableOpacity
                 onPress={() => setModalVisible(false)}
-                className={`p-2 rounded-full ${isDark ? 'bg-slate-800' : 'bg-slate-100'}`}
+                className={`p-2 rounded-full ${isDark ? "bg-slate-800" : "bg-slate-100"}`}
               >
-                <X size={20} color={isDark ? '#cbd5e1' : '#475569'} />
+                <X size={20} color={isDark ? "#cbd5e1" : "#475569"} />
               </TouchableOpacity>
             </View>
 
             <Text className={`text-sm font-semibold mb-1 ${textoSub}`}>
-              Nome da Empresa / Fazenda *
+              Nome da Empresa *
             </Text>
             <TextInput
-              placeholder="Ex: Cooperativa Agrícola Seridó"
+              placeholder="Ex: Indústria Hmaz"
               placeholderTextColor="#64748b"
               value={nome}
               onChangeText={setNome}
@@ -436,55 +460,48 @@ export default function ClientesScreen() {
             />
 
             <Text className={`text-sm font-semibold mb-1 ${textoSub}`}>
-              Nome do Responsável
+              CNPJ / CPF
             </Text>
             <TextInput
-              placeholder="Ex: Carlos Eduardo"
+              placeholder="00.000.000/0001-00"
               placeholderTextColor="#64748b"
-              value={responsavel}
-              onChangeText={setResponsavel}
+              keyboardType="numeric"
+              maxLength={18}
+              value={documento}
+              onChangeText={(texto) => setDocumento(formatarCpfCnpj(texto))}
               className={`border rounded-xl px-4 py-3 mb-3.5 ${bgInput}`}
             />
 
             <Text className={`text-sm font-semibold mb-1 ${textoSub}`}>
-              Telefone / WhatsApp
+              E-mail
             </Text>
             <TextInput
-              placeholder="Ex: (83) 99888-7766"
+              placeholder="contato@empresa.com"
               placeholderTextColor="#64748b"
-              keyboardType="phone-pad"
-              value={telefone}
-              onChangeText={setTelefone}
+              keyboardType="email-address"
+              autoCapitalize="none"
+              value={email}
+              onChangeText={setEmail}
               className={`border rounded-xl px-4 py-3 mb-3.5 ${bgInput}`}
             />
 
             <Text className={`text-sm font-semibold mb-1 ${textoSub}`}>
-              Cidade / Estado
+              Cidade
             </Text>
             <TextInput
-              placeholder="Ex: Campina Grande - PB"
+              placeholder="Ex: Campina Grande"
               placeholderTextColor="#64748b"
-              value={localizacao}
-              onChangeText={setLocalizacao}
-              className={`border rounded-xl px-4 py-3 mb-3.5 ${bgInput}`}
-            />
-
-            <Text className={`text-sm font-semibold mb-1 ${textoSub}`}>
-              Segmento de Atuação
-            </Text>
-            <TextInput
-              placeholder="Ex: Nutrição Animal, Beneficiamento..."
-              placeholderTextColor="#64748b"
-              value={segmento}
-              onChangeText={setSegmento}
+              value={cidade}
+              onChangeText={setCidade}
               className={`border rounded-xl px-4 py-3 mb-6 ${bgInput}`}
             />
 
             <View className="flex-row gap-3">
               <TouchableOpacity
                 onPress={() => setModalVisible(false)}
+                disabled={salvando}
                 className={`flex-1 py-3.5 rounded-xl items-center ${
-                  isDark ? 'bg-slate-800' : 'bg-slate-100'
+                  isDark ? "bg-slate-800" : "bg-slate-100"
                 }`}
               >
                 <Text className={`font-semibold ${textoSub}`}>Cancelar</Text>
@@ -492,10 +509,15 @@ export default function ClientesScreen() {
 
               <TouchableOpacity
                 onPress={handleSalvarCliente}
+                disabled={salvando}
                 className="flex-1 py-3.5 rounded-xl bg-blue-600 items-center"
               >
                 <Text className="font-bold text-white">
-                  {clienteEditandoId ? 'Salvar Alterações' : 'Cadastrar Cliente'}
+                  {salvando
+                    ? "Salvando..."
+                    : clienteEditando
+                      ? "Atualizar"
+                      : "Salvar Cliente"}
                 </Text>
               </TouchableOpacity>
             </View>
