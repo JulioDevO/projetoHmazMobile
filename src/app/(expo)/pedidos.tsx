@@ -169,15 +169,15 @@ function normalizarStatusBancoParaInterface(statusBanco: string): EtapaPedido {
 function normalizarStatusInterfaceParaBanco(etapa: EtapaPedido): string {
   switch (etapa) {
     case "A Fazer":
-      return "A Fazer";
+      return "Pendente";
     case "Em Produção":
-      return "Em Produção";
+      return "Em Producao";
     case "Revisão":
-      return "Revisão";
+      return "Revisao";
     case "Concluído":
-      return "Concluído";
+      return "Concluido";
     case "Descartado":
-      return "Descartado";
+      return "Cancelado";
   }
 }
 
