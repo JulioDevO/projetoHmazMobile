@@ -1,29 +1,34 @@
-import React, { useState, useEffect } from 'react';
 import {
-  View,
-  Text,
-  ScrollView,
-  TouchableOpacity,
-  Modal,
-  TextInput,
-  KeyboardAvoidingView,
-  Platform,
-  Dimensions,
-} from 'react-native';
-import {
-  Plus,
-  X,
+  ArrowRight,
+  Calendar,
   ChevronDown,
   ChevronUp,
-  ArrowRight,
-  Trash2,
-  Calendar,
-  User,
+  Edit2,
+  Moon,
   Package,
+  Plus,
   RotateCcw,
   Sun,
-  Moon,
-} from 'lucide-react-native';
+  Trash2,
+  User,
+  X,
+} from "lucide-react-native";
+import { useCallback, useEffect, useState } from "react";
+import {
+  ActivityIndicator,
+  Alert,
+  Dimensions,
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
+  RefreshControl,
+  ScrollView,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
+} from "react-native";
+import { supabase } from "../../lib/supabase";
 
 // --- SINCRONIZADOR GLOBAL DE TEMA (CLARO / ESCURO) ---
 const globalTheme = globalThis as unknown as {
@@ -54,168 +59,428 @@ function useGlobalTheme() {
 
   return { isDark, toggleTheme };
 }
-// -----------------------------------------------------
 
-type StatusColuna = 'Novos' | 'Produção' | 'Revisão' | 'Finalizados' | 'Descartados';
-type NivelPrioridade = 'Alta' | 'Média' | 'Baixa';
+function formatarMoedaInput(valor: string): string {
+  const apenasDigitos = valor.replace(/\D/g, "");
+  if (!apenasDigitos) return "";
+  const numero = parseInt(apenasDigitos, 10) / 100;
+  return numero.toLocaleString("pt-BR", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+}
+
+function converterMoedaParaNumero(valorFormatado: string): number {
+  const apenasDigitos = valorFormatado.replace(/\D/g, "");
+  if (!apenasDigitos) return 0;
+  return parseInt(apenasDigitos, 10) / 100;
+}
+
+type EtapaPedido =
+  | "A Fazer"
+  | "Em Produção"
+  | "Revisão"
+  | "Concluído"
+  | "Descartado";
 
 interface Pedido {
-  id: string;
+  id: number;
   codigo: string;
   maquina: string;
   cliente: string;
-  prioridade: NivelPrioridade;
-  prazo: string;
-  status: StatusColuna;
-  observacoes?: string;
+  quantidade: number;
+  valorTotal: number;
+  dataCriacao: string;
+  etapa: EtapaPedido;
+  observacao?: string;
 }
 
-const COLUNAS: { titulo: StatusColuna; corTopo: string; corBadge: string; corTexto: string }[] = [
-  { titulo: 'Novos', corTopo: 'border-t-blue-500', corBadge: 'bg-blue-500/20', corTexto: 'text-blue-500' },
-  { titulo: 'Produção', corTopo: 'border-t-amber-500', corBadge: 'bg-amber-500/20', corTexto: 'text-amber-500' },
-  { titulo: 'Revisão', corTopo: 'border-t-purple-500', corBadge: 'bg-purple-500/20', corTexto: 'text-purple-500' },
-  { titulo: 'Finalizados', corTopo: 'border-t-emerald-500', corBadge: 'bg-emerald-500/20', corTexto: 'text-emerald-500' },
-  { titulo: 'Descartados', corTopo: 'border-t-rose-500', corBadge: 'bg-rose-500/20', corTexto: 'text-rose-500' },
-];
-
-const PEDIDOS_INICIAIS: Pedido[] = [
+const COLUNAS: {
+  id: EtapaPedido;
+  titulo: string;
+  corTopo: string;
+  corBadge: string;
+  corTexto: string;
+}[] = [
   {
-    id: '1',
-    codigo: '#PED-1042',
-    maquina: 'Moinho Triturador H-500',
-    cliente: 'Agropecuária São José',
-    prioridade: 'Alta',
-    prazo: '20/11/2026',
-    status: 'Novos',
-    observacoes: 'Motor trifásico 15CV com acabamento reforçado.',
+    id: "A Fazer",
+    titulo: "A Fazer",
+    corTopo: "border-t-zinc-500",
+    corBadge: "bg-zinc-500/20",
+    corTexto: "text-zinc-400",
   },
   {
-    id: '2',
-    codigo: '#PED-1045',
-    maquina: 'Misturador de Ração MV-1000',
-    cliente: 'Fazenda Boa Vista',
-    prioridade: 'Média',
-    prazo: '25/11/2026',
-    status: 'Novos',
-    observacoes: 'Capacidade de 1000kg por batelada.',
+    id: "Em Produção",
+    titulo: "Em Produção",
+    corTopo: "border-t-blue-500",
+    corBadge: "bg-blue-500/20",
+    corTexto: "text-blue-500",
   },
   {
-    id: '3',
-    codigo: '#PED-1038',
-    maquina: 'Rosca Transportadora RT-300',
-    cliente: 'Cooperativa Seridó',
-    prioridade: 'Alta',
-    prazo: '18/11/2026',
-    status: 'Produção',
-    observacoes: 'Tubo de 6 metros em aço carbono.',
+    id: "Revisão",
+    titulo: "Revisão",
+    corTopo: "border-t-amber-500",
+    corBadge: "bg-amber-500/20",
+    corTexto: "text-amber-500",
   },
   {
-    id: '4',
-    codigo: '#PED-1035',
-    maquina: 'Ensacadeira Automática EA-50',
-    cliente: 'Granja Santa Clara',
-    prioridade: 'Baixa',
-    prazo: '22/11/2026',
-    status: 'Revisão',
-    observacoes: 'Aguardando calibração da balança digital.',
+    id: "Concluído",
+    titulo: "Concluído",
+    corTopo: "border-t-emerald-500",
+    corBadge: "bg-emerald-500/20",
+    corTexto: "text-emerald-500",
   },
   {
-    id: '5',
-    codigo: '#PED-1029',
-    maquina: 'Triturador Forrageiro TF-200',
-    cliente: 'Agro Industrial Norte',
-    prioridade: 'Média',
-    prazo: '10/11/2026',
-    status: 'Finalizados',
-    observacoes: 'Pronto para expedição e entrega.',
+    id: "Descartado",
+    titulo: "Descartado",
+    corTopo: "border-t-rose-500",
+    corBadge: "bg-rose-500/20",
+    corTexto: "text-rose-500",
   },
 ];
 
-const { width } = Dimensions.get('window');
+function normalizarStatusBancoParaInterface(statusBanco: string): EtapaPedido {
+  if (!statusBanco) return "A Fazer";
+  switch (statusBanco.toLowerCase()) {
+    case "pendente":
+    case "a fazer":
+    case "a_fazer":
+      return "A Fazer";
+    case "em producao":
+    case "em produção":
+    case "produção":
+    case "producao":
+      return "Em Produção";
+    case "revisao":
+    case "revisão":
+      return "Revisão";
+    case "concluido":
+    case "concluído":
+      return "Concluído";
+    case "cancelado":
+    case "descartado":
+    case "descartados":
+      return "Descartado";
+    default:
+      return "A Fazer";
+  }
+}
+
+function normalizarStatusInterfaceParaBanco(etapa: EtapaPedido): string {
+  switch (etapa) {
+    case "A Fazer":
+      return "A Fazer";
+    case "Em Produção":
+      return "Em Produção";
+    case "Revisão":
+      return "Revisão";
+    case "Concluído":
+      return "Concluído";
+    case "Descartado":
+      return "Descartado";
+  }
+}
+
+const { width } = Dimensions.get("window");
 const LARGURA_COLUNA = Math.min(width * 0.85, 340);
 
 export default function PedidosScreen() {
   const { isDark, toggleTheme } = useGlobalTheme();
-  const [pedidos, setPedidos] = useState<Pedido[]>(PEDIDOS_INICIAIS);
-  const [cardExpandidoId, setCardExpandidoId] = useState<string | null>('1');
+  const [pedidos, setPedidos] = useState<Pedido[]>([]);
+  const [listaClientes, setListaClientes] = useState<
+    { id: number; nome: string }[]
+  >([]);
+  const [listaProdutos, setListaProdutos] = useState<
+    { id: number; nome: string }[]
+  >([]);
+  const [loading, setLoading] = useState<boolean>(true);
+  const [refreshing, setRefreshing] = useState<boolean>(false);
+  const [salvando, setSalvando] = useState<boolean>(false);
+  const [cardExpandidoId, setCardExpandidoId] = useState<number | null>(null);
 
-  // Estados do Modal de Novo Pedido
+  // Estados do Modal (Novo / Editar Pedido)
   const [modalVisible, setModalVisible] = useState(false);
-  const [novaMaquina, setNovaMaquina] = useState('');
-  const [novoCliente, setNovoCliente] = useState('');
-  const [novaPrioridade, setNovaPrioridade] = useState<NivelPrioridade>('Média');
-  const [novoPrazo, setNovoPrazo] = useState('');
-  const [novaObs, setNovaObs] = useState('');
+  const [pedidoEditando, setPedidoEditando] = useState<Pedido | null>(null);
+  const [novaMaquina, setNovaMaquina] = useState("");
+  const [novoCliente, setNovoCliente] = useState("");
+  const [novaQuantidade, setNovaQuantidade] = useState("1");
+  const [novoValor, setNovoValor] = useState("");
+  const [novaObs, setNovaObs] = useState("");
 
-  const toggleExpandir = (id: string) => {
+  const carregarDados = useCallback(async () => {
+    try {
+      // 1. Pedidos
+      const { data, error } = await supabase
+        .from("pedidos")
+        .select("*")
+        .order("created_at", { ascending: false });
+
+      if (error) throw error;
+
+      const formatados: Pedido[] = (data || []).map((p: any) => ({
+        id: p.id,
+        codigo: `PED-${p.id}`,
+        maquina: p.produto || p.maquina || "Produto não definido",
+        cliente: p.cliente || "Cliente não definido",
+        quantidade: Number(p.quantidade) || 1,
+        valorTotal: Number(p.valor_total || p.valorTotal) || 0,
+        dataCriacao: p.created_at
+          ? new Date(p.created_at).toLocaleDateString("pt-BR")
+          : "Sem data",
+        etapa: normalizarStatusBancoParaInterface(p.status),
+        observacao: p.observacao || "",
+      }));
+
+      setPedidos(formatados);
+      if (formatados.length > 0) {
+        setCardExpandidoId((prev) => prev ?? formatados[0].id);
+      }
+
+      // 2. Clientes
+      let { data: clientesData, error: errClientes } = await supabase
+        .from("clientes")
+        .select("*")
+        .order("nome", { ascending: true });
+
+      if (errClientes) {
+        const fallbackClientes = await supabase
+          .from("clientes")
+          .select("*")
+          .order("id", { ascending: true });
+        if (!fallbackClientes.error) {
+          clientesData = fallbackClientes.data;
+        }
+      }
+
+      setListaClientes(
+        (clientesData || []).map((c: any) => ({
+          id: c.id,
+          nome:
+            c.nome ||
+            c.razao_social ||
+            c.nome_fantasia ||
+            c.cliente ||
+            "Sem nome",
+        })),
+      );
+
+      // 3. Produtos / Máquinas
+      const { data: produtosData, error: errProdutos } = await supabase
+        .from("produtos")
+        .select("id, nome")
+        .order("nome", { ascending: true });
+
+      if (!errProdutos) {
+        setListaProdutos(
+          (produtosData || []).map((m: any) => ({
+            id: m.id,
+            nome: m.nome || "Sem nome",
+          })),
+        );
+      }
+    } catch (err: any) {
+      console.error("Erro ao carregar dados do Kanban:", err.message);
+      Alert.alert(
+        "Erro de conexão",
+        "Não foi possível carregar os pedidos do Supabase.",
+      );
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    carregarDados();
+  }, [carregarDados]);
+
+  const onRefresh = () => {
+    setRefreshing(true);
+    carregarDados();
+  };
+
+  const toggleExpandir = (id: number) => {
     setCardExpandidoId((prev) => (prev === id ? null : id));
   };
 
-  const avancarEtapa = (id: string, statusAtual: StatusColuna) => {
-    const ordemFluxo: StatusColuna[] = ['Novos', 'Produção', 'Revisão', 'Finalizados'];
-    const indiceAtual = ordemFluxo.indexOf(statusAtual);
-
-    if (indiceAtual !== -1 && indiceAtual < ordemFluxo.length - 1) {
-      const proximoStatus = ordemFluxo[indiceAtual + 1];
-      setPedidos((prev) =>
-        prev.map((item) => (item.id === id ? { ...item, status: proximoStatus } : item))
+  const abrirModalPedido = (pedido: Pedido | null = null) => {
+    if (pedido) {
+      setPedidoEditando(pedido);
+      setNovaMaquina(pedido.maquina || "");
+      setNovoCliente(pedido.cliente || "");
+      setNovaQuantidade(String(pedido.quantidade || 1));
+      setNovoValor(
+        pedido.valorTotal
+          ? pedido.valorTotal.toLocaleString("pt-BR", {
+              minimumFractionDigits: 2,
+              maximumFractionDigits: 2,
+            })
+          : "",
       );
+      setNovaObs(pedido.observacao || "");
+    } else {
+      setPedidoEditando(null);
+      setNovaMaquina("");
+      setNovoCliente("");
+      setNovaQuantidade("1");
+      setNovoValor("");
+      setNovaObs("");
+    }
+    setModalVisible(true);
+  };
+
+  const mudarEtapa = async (
+    id: number,
+    etapaAtual: EtapaPedido,
+    direcao: "avancar" | "retroceder",
+  ) => {
+    const fluxo: EtapaPedido[] = [
+      "A Fazer",
+      "Em Produção",
+      "Revisão",
+      "Concluído",
+    ];
+    const indiceAtual = fluxo.indexOf(etapaAtual);
+
+    if (indiceAtual === -1) return;
+
+    const novoIndice =
+      direcao === "avancar" ? indiceAtual + 1 : indiceAtual - 1;
+
+    if (novoIndice >= 0 && novoIndice < fluxo.length) {
+      const novaEtapa = fluxo[novoIndice];
+      const valorBanco = normalizarStatusInterfaceParaBanco(novaEtapa);
+
+      setPedidos((prev) =>
+        prev.map((item) =>
+          item.id === id ? { ...item, etapa: novaEtapa } : item,
+        ),
+      );
+
+      const { error } = await supabase
+        .from("pedidos")
+        .update({ status: valorBanco })
+        .eq("id", id);
+
+      if (error) {
+        console.error("Erro ao atualizar etapa:", error.message);
+        Alert.alert("Erro", "Não foi possível atualizar a etapa no banco.");
+        carregarDados();
+      }
     }
   };
 
-  const alterarDescarte = (id: string, statusAtual: StatusColuna) => {
-    const novoStatus: StatusColuna = statusAtual === 'Descartados' ? 'Novos' : 'Descartados';
+  const alterarDescarte = async (id: number, etapaAtual: EtapaPedido) => {
+    const novaEtapa: EtapaPedido =
+      etapaAtual === "Descartado" ? "A Fazer" : "Descartado";
+    const valorBanco = normalizarStatusInterfaceParaBanco(novaEtapa);
+
     setPedidos((prev) =>
-      prev.map((item) => (item.id === id ? { ...item, status: novoStatus } : item))
+      prev.map((item) =>
+        item.id === id ? { ...item, etapa: novaEtapa } : item,
+      ),
     );
+
+    const { error } = await supabase
+      .from("pedidos")
+      .update({ status: valorBanco })
+      .eq("id", id);
+
+    if (error) {
+      console.error("Erro ao alterar descarte:", error.message);
+      Alert.alert("Erro", "Não foi possível atualizar o status no banco.");
+      carregarDados();
+    }
   };
 
-  const handleAdicionarPedido = () => {
-    if (!novaMaquina.trim() || !novoCliente.trim()) return;
+  const handleSalvarPedido = async () => {
+    if (!novaMaquina.trim() || !novoCliente.trim()) {
+      Alert.alert(
+        "Campos obrigatórios",
+        "Preencha o modelo da máquina e o cliente.",
+      );
+      return;
+    }
 
-    const novoPedido: Pedido = {
-      id: String(Date.now()),
-      codigo: `#PED-${Math.floor(1050 + Math.random() * 900)}`,
-      maquina: novaMaquina.trim(),
-      cliente: novoCliente.trim(),
-      prioridade: novaPrioridade,
-      prazo: novoPrazo.trim() || 'A definir',
-      status: 'Novos',
-      observacoes: novaObs.trim() || 'Ordem registada via aplicação mobile.',
-    };
+    setSalvando(true);
+    try {
+      const valorNumerico = converterMoedaParaNumero(novoValor);
+      const qtdNumerica = parseInt(novaQuantidade, 10) || 1;
 
-    setPedidos((prev) => [novoPedido, ...prev]);
-    setCardExpandidoId(novoPedido.id);
+      if (pedidoEditando) {
+        const { error } = await supabase
+          .from("pedidos")
+          .update({
+            cliente: novoCliente.trim(),
+            produto: novaMaquina.trim(),
+            quantidade: qtdNumerica,
+            valor_total: valorNumerico,
+            valor_parcela: valorNumerico,
+            observacao: novaObs.trim() || null,
+          })
+          .eq("id", pedidoEditando.id);
 
-    setNovaMaquina('');
-    setNovoCliente('');
-    setNovaPrioridade('Média');
-    setNovoPrazo('');
-    setNovaObs('');
-    setModalVisible(false);
-  };
+        if (error) throw error;
+        await carregarDados();
+      } else {
+        const { data, error } = await supabase
+          .from("pedidos")
+          .insert([
+            {
+              cliente: novoCliente.trim(),
+              produto: novaMaquina.trim(),
+              quantidade: qtdNumerica,
+              valor_total: valorNumerico,
+              status: "Pendente",
+              observacao: novaObs.trim() || null,
+              condicao_pagamento: "a_vista",
+              num_parcelas: 1,
+              valor_parcela: valorNumerico,
+            },
+          ])
+          .select()
+          .single();
 
-  const getEstiloPrioridade = (prioridade: NivelPrioridade) => {
-    switch (prioridade) {
-      case 'Alta':
-        return { bg: 'bg-red-500/15', text: 'text-red-500' };
-      case 'Média':
-        return { bg: 'bg-amber-500/15', text: 'text-amber-500' };
-      case 'Baixa':
-        return { bg: 'bg-emerald-500/15', text: 'text-emerald-500' };
+        if (error) throw error;
+
+        if (data) {
+          await carregarDados();
+          setCardExpandidoId(data.id);
+        }
+      }
+
+      setPedidoEditando(null);
+      setNovaMaquina("");
+      setNovoCliente("");
+      setNovaQuantidade("1");
+      setNovoValor("");
+      setNovaObs("");
+      setModalVisible(false);
+    } catch (err: any) {
+      console.error("Erro ao salvar pedido:", err.message);
+      Alert.alert(
+        "Erro ao salvar",
+        err.message || "Não foi possível salvar o pedido no banco.",
+      );
+    } finally {
+      setSalvando(false);
     }
   };
 
   // Classes dinâmicas do Tema Global
-  const bgTela = isDark ? 'bg-slate-950' : 'bg-slate-100';
-  const bgColuna = isDark ? 'bg-slate-900 border-slate-800' : 'bg-slate-200/80 border-slate-200';
-  const bgCard = isDark ? 'bg-slate-800/90 border-slate-700' : 'bg-white border-slate-100';
-  const textoTitulo = isDark ? 'text-white' : 'text-slate-800';
-  const textoSub = isDark ? 'text-slate-400' : 'text-slate-500';
-  const bgModal = isDark ? 'bg-slate-900' : 'bg-white';
+  const bgTela = isDark ? "bg-slate-950" : "bg-slate-100";
+  const bgColuna = isDark
+    ? "bg-slate-900 border-slate-800"
+    : "bg-slate-200/80 border-slate-200";
+  const bgCard = isDark
+    ? "bg-slate-800/90 border-slate-700"
+    : "bg-white border-slate-100";
+  const textoTitulo = isDark ? "text-white" : "text-slate-800";
+  const textoSub = isDark ? "text-slate-400" : "text-slate-500";
+  const bgModal = isDark ? "bg-slate-900" : "bg-white";
   const bgInput = isDark
-    ? 'bg-slate-800 border-slate-700 text-white'
-    : 'bg-slate-50 border-slate-200 text-slate-800';
+    ? "bg-slate-800 border-slate-700 text-white"
+    : "bg-slate-50 border-slate-200 text-slate-800";
 
   return (
     <View className={`flex-1 ${bgTela}`}>
@@ -243,8 +508,8 @@ export default function PedidosScreen() {
               onPress={toggleTheme}
               className={`p-2 rounded-xl border ${
                 isDark
-                  ? 'bg-amber-500/20 border-amber-500/40'
-                  : 'bg-slate-800 border-slate-700'
+                  ? "bg-amber-500/20 border-amber-500/40"
+                  : "bg-slate-800 border-slate-700"
               }`}
             >
               {isDark ? (
@@ -257,164 +522,239 @@ export default function PedidosScreen() {
         </View>
       </View>
 
-      {/* Rolagem Horizontal das Colunas do Kanban */}
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        snapToInterval={LARGURA_COLUNA + 16}
-        decelerationRate="fast"
-        contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 16, paddingBottom: 100 }}
-      >
-        {COLUNAS.map((coluna) => {
-          const pedidosDaColuna = pedidos.filter((p) => p.status === coluna.titulo);
+      {loading ? (
+        <View className="flex-1 items-center justify-center">
+          <ActivityIndicator size="large" color="#2563eb" />
+          <Text className={`mt-3 text-sm font-medium ${textoSub}`}>
+            Sincronizando com o banco Hmaz...
+          </Text>
+        </View>
+      ) : (
+        /* Rolagem Horizontal das Colunas do Kanban */
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          snapToInterval={LARGURA_COLUNA + 16}
+          decelerationRate="fast"
+          contentContainerStyle={{
+            paddingHorizontal: 16,
+            paddingTop: 16,
+            paddingBottom: 100,
+          }}
+        >
+          {COLUNAS.map((coluna) => {
+            const pedidosDaColuna = pedidos.filter(
+              (p) => p.etapa === coluna.id,
+            );
 
-          return (
-            <View
-              key={coluna.titulo}
-              style={{ width: LARGURA_COLUNA }}
-              className={`rounded-2xl mr-4 p-3.5 border border-t-4 ${bgColuna} ${coluna.corTopo}`}
-            >
-              {/* Cabeçalho da Coluna */}
-              <View className="flex-row justify-between items-center mb-3 px-1">
-                <Text className={`text-base font-bold ${textoTitulo}`}>
-                  {coluna.titulo}
-                </Text>
-                <View className={`px-2.5 py-0.5 rounded-full ${coluna.corBadge}`}>
-                  <Text className={`text-xs font-bold ${coluna.corTexto}`}>
-                    {pedidosDaColuna.length}
+            return (
+              <View
+                key={coluna.id}
+                style={{ width: LARGURA_COLUNA }}
+                className={`rounded-2xl mr-4 p-3.5 border border-t-4 ${bgColuna} ${coluna.corTopo}`}
+              >
+                {/* Cabeçalho da Coluna */}
+                <View className="flex-row justify-between items-center mb-3 px-1">
+                  <Text className={`text-base font-bold ${textoTitulo}`}>
+                    {coluna.titulo}
                   </Text>
-                </View>
-              </View>
-
-              {/* Lista de Cartões da Coluna */}
-              <ScrollView showsVerticalScrollIndicator={false}>
-                {pedidosDaColuna.length === 0 ? (
                   <View
-                    className={`rounded-xl p-6 items-center justify-center border border-dashed mt-2 ${
-                      isDark ? 'bg-slate-800/40 border-slate-700' : 'bg-white/60 border-slate-300'
-                    }`}
+                    className={`px-2.5 py-0.5 rounded-full ${coluna.corBadge}`}
                   >
-                    <Text className="text-slate-400 text-sm font-medium">
-                      Nenhum pedido nesta etapa
+                    <Text className={`text-xs font-bold ${coluna.corTexto}`}>
+                      {pedidosDaColuna.length}
                     </Text>
                   </View>
-                ) : (
-                  pedidosDaColuna.map((pedido) => {
-                    const expandido = cardExpandidoId === pedido.id;
-                    const estiloPrio = getEstiloPrioridade(pedido.prioridade);
+                </View>
 
-                    return (
-                      <TouchableOpacity
-                        key={pedido.id}
-                        activeOpacity={0.85}
-                        onPress={() => toggleExpandir(pedido.id)}
-                        className={`rounded-xl p-4 mb-3 shadow-sm border ${bgCard}`}
-                      >
-                        <View className="flex-row justify-between items-center mb-2">
-                          <Text className="text-xs font-bold text-slate-400">
-                            {pedido.codigo}
-                          </Text>
-                          <View className={`px-2 py-0.5 rounded-md ${estiloPrio.bg}`}>
-                            <Text className={`text-xs font-bold ${estiloPrio.text}`}>
-                              {pedido.prioridade}
-                            </Text>
-                          </View>
-                        </View>
+                {/* Lista de Cartões da Coluna */}
+                <ScrollView
+                  showsVerticalScrollIndicator={false}
+                  refreshControl={
+                    <RefreshControl
+                      refreshing={refreshing}
+                      onRefresh={onRefresh}
+                      tintColor="#2563eb"
+                    />
+                  }
+                >
+                  {pedidosDaColuna.length === 0 ? (
+                    <View
+                      className={`rounded-xl p-6 items-center justify-center border border-dashed mt-2 ${
+                        isDark
+                          ? "bg-slate-800/40 border-slate-700"
+                          : "bg-white/60 border-slate-300"
+                      }`}
+                    >
+                      <Text className="text-slate-400 text-sm font-medium">
+                        Nenhum pedido nesta etapa
+                      </Text>
+                    </View>
+                  ) : (
+                    pedidosDaColuna.map((pedido) => {
+                      const expandido = cardExpandidoId === pedido.id;
 
-                        <View className="flex-row justify-between items-start">
-                          <View className="flex-1 pr-2">
-                            <Text className={`text-base font-bold ${textoTitulo}`}>
-                              {pedido.maquina}
+                      return (
+                        <TouchableOpacity
+                          key={pedido.id}
+                          activeOpacity={0.85}
+                          onPress={() => toggleExpandir(pedido.id)}
+                          className={`rounded-xl p-4 mb-3 shadow-sm border ${bgCard}`}
+                        >
+                          <View className="flex-row justify-between items-center mb-2">
+                            <Text className="text-xs font-bold text-slate-400">
+                              {pedido.codigo}
                             </Text>
-                            <View className="flex-row items-center mt-1">
-                              <User size={13} color="#64748b" />
-                              <Text className={`text-xs ml-1.5 font-medium ${textoSub}`}>
-                                {pedido.cliente}
+                            <View className="px-2 py-0.5 rounded-md bg-emerald-500/15">
+                              <Text className="text-xs font-bold text-emerald-500">
+                                {pedido.valorTotal.toLocaleString("pt-BR", {
+                                  style: "currency",
+                                  currency: "BRL",
+                                })}
                               </Text>
                             </View>
                           </View>
-                          <View className={`p-1.5 rounded-lg ${isDark ? 'bg-slate-700' : 'bg-slate-100'}`}>
-                            {expandido ? (
-                              <ChevronUp size={16} color={isDark ? '#cbd5e1' : '#475569'} />
-                            ) : (
-                              <ChevronDown size={16} color={isDark ? '#cbd5e1' : '#475569'} />
-                            )}
-                          </View>
-                        </View>
 
-                        {expandido && (
-                          <View className={`mt-3 pt-3 border-t ${isDark ? 'border-slate-700' : 'border-slate-100'}`}>
-                            <View className="flex-row items-center mb-2">
-                              <Calendar size={14} color={isDark ? '#94a3b8' : '#475569'} />
-                              <Text className={`text-xs ml-1.5 font-semibold ${textoSub}`}>
-                                Prazo de Entrega: {pedido.prazo}
+                          <View className="flex-row justify-between items-start">
+                            <View className="flex-1 pr-2">
+                              <Text
+                                className={`text-base font-bold ${textoTitulo}`}
+                              >
+                                {pedido.maquina}
                               </Text>
-                            </View>
-
-                            {pedido.observacoes ? (
-                              <View className={`p-2.5 rounded-lg mb-3 ${isDark ? 'bg-slate-900/70' : 'bg-slate-50'}`}>
-                                <Text className={`text-xs leading-relaxed ${textoSub}`}>
-                                  {pedido.observacoes}
+                              <View className="flex-row items-center mt-1">
+                                <User size={13} color="#64748b" />
+                                <Text
+                                  className={`text-xs ml-1.5 font-medium ${textoSub}`}
+                                >
+                                  {pedido.cliente} • {pedido.quantidade} un.
                                 </Text>
                               </View>
-                            ) : null}
-
-                            <View className="flex-row gap-2 mt-1">
-                              {pedido.status !== 'Finalizados' &&
-                                pedido.status !== 'Descartados' && (
-                                  <TouchableOpacity
-                                    onPress={() => avancarEtapa(pedido.id, pedido.status)}
-                                    className="flex-1 bg-blue-600 py-2.5 px-3 rounded-lg flex-row items-center justify-center"
-                                  >
-                                    <Text className="text-white text-xs font-bold mr-1.5">
-                                      Avançar Etapa
-                                    </Text>
-                                    <ArrowRight size={14} color="#FFF" />
-                                  </TouchableOpacity>
-                                )}
-
-                              <TouchableOpacity
-                                onPress={() => alterarDescarte(pedido.id, pedido.status)}
-                                className={`py-2.5 px-3 rounded-lg flex-row items-center justify-center ${
-                                  pedido.status === 'Descartados'
-                                    ? 'bg-emerald-500/20 border border-emerald-500/30 flex-1'
-                                    : 'bg-rose-500/15 border border-rose-500/30'
-                                }`}
-                              >
-                                {pedido.status === 'Descartados' ? (
-                                  <>
-                                    <RotateCcw size={14} color="#10b981" />
-                                    <Text className="text-emerald-500 text-xs font-bold ml-1.5">
-                                      Restaurar para Novos
-                                    </Text>
-                                  </>
-                                ) : (
-                                  <Trash2 size={15} color="#f43f5e" />
-                                )}
-                              </TouchableOpacity>
+                            </View>
+                            <View
+                              className={`p-1.5 rounded-lg ${isDark ? "bg-slate-700" : "bg-slate-100"}`}
+                            >
+                              {expandido ? (
+                                <ChevronUp
+                                  size={16}
+                                  color={isDark ? "#cbd5e1" : "#475569"}
+                                />
+                              ) : (
+                                <ChevronDown
+                                  size={16}
+                                  color={isDark ? "#cbd5e1" : "#475569"}
+                                />
+                              )}
                             </View>
                           </View>
-                        )}
-                      </TouchableOpacity>
-                    );
-                  })
-                )}
-              </ScrollView>
-            </View>
-          );
-        })}
-      </ScrollView>
+
+                          {expandido && (
+                            <View
+                              className={`mt-3 pt-3 border-t ${isDark ? "border-slate-700" : "border-slate-100"}`}
+                            >
+                              <View className="flex-row items-center mb-2">
+                                <Calendar
+                                  size={14}
+                                  color={isDark ? "#94a3b8" : "#475569"}
+                                />
+                                <Text
+                                  className={`text-xs ml-1.5 font-semibold ${textoSub}`}
+                                >
+                                  Data do Pedido: {pedido.dataCriacao}
+                                </Text>
+                              </View>
+
+                              {pedido.observacao ? (
+                                <View
+                                  className={`p-2.5 rounded-lg mb-3 ${isDark ? "bg-slate-900/70" : "bg-slate-50"}`}
+                                >
+                                  <Text
+                                    className={`text-xs leading-relaxed ${textoSub}`}
+                                  >
+                                    {pedido.observacao}
+                                  </Text>
+                                </View>
+                              ) : null}
+
+                              <View className="flex-row gap-2 mt-1">
+                                {pedido.etapa !== "Concluído" &&
+                                  pedido.etapa !== "Descartado" && (
+                                    <TouchableOpacity
+                                      onPress={() =>
+                                        mudarEtapa(
+                                          pedido.id,
+                                          pedido.etapa,
+                                          "avancar",
+                                        )
+                                      }
+                                      className="flex-1 bg-blue-600 py-2.5 px-3 rounded-lg flex-row items-center justify-center"
+                                    >
+                                      <Text className="text-white text-xs font-bold mr-1.5">
+                                        Avançar Etapa
+                                      </Text>
+                                      <ArrowRight size={14} color="#FFF" />
+                                    </TouchableOpacity>
+                                  )}
+
+                                <TouchableOpacity
+                                  onPress={() => abrirModalPedido(pedido)}
+                                  className={`py-2.5 px-3 rounded-lg flex-row items-center justify-center border ${
+                                    isDark
+                                      ? "bg-slate-700/70 border-slate-600"
+                                      : "bg-slate-100 border-slate-200"
+                                  }`}
+                                >
+                                  <Edit2
+                                    size={15}
+                                    color={isDark ? "#e2e8f0" : "#334155"}
+                                  />
+                                </TouchableOpacity>
+
+                                <TouchableOpacity
+                                  onPress={() =>
+                                    alterarDescarte(pedido.id, pedido.etapa)
+                                  }
+                                  className={`py-2.5 px-3 rounded-lg flex-row items-center justify-center ${
+                                    pedido.etapa === "Descartado"
+                                      ? "bg-emerald-500/20 border border-emerald-500/30 flex-1"
+                                      : "bg-rose-500/15 border border-rose-500/30"
+                                  }`}
+                                >
+                                  {pedido.etapa === "Descartado" ? (
+                                    <>
+                                      <RotateCcw size={14} color="#10b981" />
+                                      <Text className="text-emerald-500 text-xs font-bold ml-1.5">
+                                        Restaurar para A Fazer
+                                      </Text>
+                                    </>
+                                  ) : (
+                                    <Trash2 size={15} color="#f43f5e" />
+                                  )}
+                                </TouchableOpacity>
+                              </View>
+                            </View>
+                          )}
+                        </TouchableOpacity>
+                      );
+                    })
+                  )}
+                </ScrollView>
+              </View>
+            );
+          })}
+        </ScrollView>
+      )}
 
       {/* Botão Flutuante (FAB) */}
       <TouchableOpacity
         activeOpacity={0.9}
-        onPress={() => setModalVisible(true)}
+        onPress={() => abrirModalPedido(null)}
         className="absolute bottom-6 right-6 w-14 h-14 bg-blue-600 rounded-full items-center justify-center shadow-lg elevation-5"
       >
         <Plus color="#FFFFFF" size={28} />
       </TouchableOpacity>
 
-      {/* Modal de Cadastro de Novo Pedido */}
+      {/* Modal de Cadastro / Edição de Pedido */}
       <Modal
         animationType="slide"
         transparent={true}
@@ -422,32 +762,66 @@ export default function PedidosScreen() {
         onRequestClose={() => setModalVisible(false)}
       >
         <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          behavior={Platform.OS === "ios" ? "padding" : "height"}
           className="flex-1 justify-end bg-black/60"
         >
           <View className={`rounded-t-3xl p-6 shadow-2xl ${bgModal}`}>
-            <View className="flex-row justify-between items-center mb-5">
+            <View className="flex-row justify-between items-center mb-4">
               <View className="flex-row items-center">
                 <View className="bg-blue-500/15 p-2 rounded-xl mr-3">
                   <Package size={20} color="#3b82f6" />
                 </View>
                 <Text className={`text-xl font-bold ${textoTitulo}`}>
-                  Novo Pedido de Produção
+                  {pedidoEditando
+                    ? `Editar ${pedidoEditando.codigo}`
+                    : "Novo Pedido de Produção"}
                 </Text>
               </View>
               <TouchableOpacity
                 onPress={() => setModalVisible(false)}
-                className={`p-2 rounded-full ${isDark ? 'bg-slate-800' : 'bg-slate-100'}`}
+                className={`p-2 rounded-full ${isDark ? "bg-slate-800" : "bg-slate-100"}`}
               >
-                <X size={20} color={isDark ? '#cbd5e1' : '#475569'} />
+                <X size={20} color={isDark ? "#cbd5e1" : "#475569"} />
               </TouchableOpacity>
             </View>
 
             <Text className={`text-sm font-semibold mb-1 ${textoSub}`}>
-              Modelo da Máquina *
+              Modelo da Máquina / Produto *
             </Text>
+            {listaProdutos.length > 0 && (
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                className="mb-2"
+              >
+                {listaProdutos.map((prod) => {
+                  const selecionado = novaMaquina === prod.nome;
+                  return (
+                    <TouchableOpacity
+                      key={prod.id}
+                      onPress={() => setNovaMaquina(prod.nome)}
+                      className={`px-3 py-1.5 rounded-full mr-2 border ${
+                        selecionado
+                          ? "bg-blue-600 border-blue-600"
+                          : isDark
+                            ? "bg-slate-800 border-slate-700"
+                            : "bg-slate-100 border-slate-200"
+                      }`}
+                    >
+                      <Text
+                        className={`text-xs font-semibold ${
+                          selecionado ? "text-white" : textoSub
+                        }`}
+                      >
+                        {prod.nome}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </ScrollView>
+            )}
             <TextInput
-              placeholder="Ex: Moinho Triturador H-500"
+              placeholder="Selecione acima ou digite o modelo..."
               placeholderTextColor="#64748b"
               value={novaMaquina}
               onChangeText={setNovaMaquina}
@@ -457,70 +831,83 @@ export default function PedidosScreen() {
             <Text className={`text-sm font-semibold mb-1 ${textoSub}`}>
               Cliente Vinculado *
             </Text>
+            {listaClientes.length > 0 && (
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                className="mb-2"
+              >
+                {listaClientes.map((cli) => {
+                  const selecionado = novoCliente === cli.nome;
+                  return (
+                    <TouchableOpacity
+                      key={cli.id}
+                      onPress={() => setNovoCliente(cli.nome)}
+                      className={`px-3 py-1.5 rounded-full mr-2 border ${
+                        selecionado
+                          ? "bg-blue-600 border-blue-600"
+                          : isDark
+                            ? "bg-slate-800 border-slate-700"
+                            : "bg-slate-100 border-slate-200"
+                      }`}
+                    >
+                      <Text
+                        className={`text-xs font-semibold ${
+                          selecionado ? "text-white" : textoSub
+                        }`}
+                      >
+                        {cli.nome}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </ScrollView>
+            )}
             <TextInput
-              placeholder="Ex: Agropecuária São José"
+              placeholder="Selecione acima ou digite o cliente..."
               placeholderTextColor="#64748b"
               value={novoCliente}
               onChangeText={setNovoCliente}
               className={`border rounded-xl px-4 py-3 mb-3.5 ${bgInput}`}
             />
 
-            <Text className={`text-sm font-semibold mb-2 ${textoSub}`}>
-              Nível de Prioridade
-            </Text>
-            <View className="flex-row gap-2 mb-3.5">
-              {(['Baixa', 'Média', 'Alta'] as const).map((nivel) => {
-                const selecionado = novaPrioridade === nivel;
-                return (
-                  <TouchableOpacity
-                    key={nivel}
-                    onPress={() => setNovaPrioridade(nivel)}
-                    className={`flex-1 py-2.5 rounded-xl border items-center ${
-                      selecionado
-                        ? nivel === 'Alta'
-                          ? 'bg-red-500/20 border-red-500'
-                          : nivel === 'Média'
-                          ? 'bg-amber-500/20 border-amber-500'
-                          : 'bg-emerald-500/20 border-emerald-500'
-                        : isDark
-                        ? 'bg-slate-800 border-slate-700'
-                        : 'bg-slate-50 border-slate-200'
-                    }`}
-                  >
-                    <Text
-                      className={`font-semibold text-sm ${
-                        selecionado
-                          ? nivel === 'Alta'
-                            ? 'text-red-500'
-                            : nivel === 'Média'
-                            ? 'text-amber-500'
-                            : 'text-emerald-500'
-                          : textoSub
-                      }`}
-                    >
-                      {nivel}
-                    </Text>
-                  </TouchableOpacity>
-                );
-              })}
+            <View className="flex-row gap-3 mb-3.5">
+              <View className="flex-1">
+                <Text className={`text-sm font-semibold mb-1 ${textoSub}`}>
+                  Quantidade
+                </Text>
+                <TextInput
+                  placeholder="1"
+                  placeholderTextColor="#64748b"
+                  keyboardType="numeric"
+                  value={novaQuantidade}
+                  onChangeText={setNovaQuantidade}
+                  className={`border rounded-xl px-4 py-3 ${bgInput}`}
+                />
+              </View>
+
+              <View className="flex-1">
+                <Text className={`text-sm font-semibold mb-1 ${textoSub}`}>
+                  Valor Total (R$)
+                </Text>
+                <TextInput
+                  placeholder="0,00"
+                  placeholderTextColor="#64748b"
+                  keyboardType="numeric"
+                  value={novoValor}
+                  onChangeText={(texto) =>
+                    setNovoValor(formatarMoedaInput(texto))
+                  }
+                  className={`border rounded-xl px-4 py-3 ${bgInput}`}
+                />
+              </View>
             </View>
 
             <Text className={`text-sm font-semibold mb-1 ${textoSub}`}>
-              Prazo de Entrega
+              Especificações / Observação
             </Text>
             <TextInput
-              placeholder="Ex: 30/11/2026"
-              placeholderTextColor="#64748b"
-              value={novoPrazo}
-              onChangeText={setNovoPrazo}
-              className={`border rounded-xl px-4 py-3 mb-3.5 ${bgInput}`}
-            />
-
-            <Text className={`text-sm font-semibold mb-1 ${textoSub}`}>
-              Especificações / Observações
-            </Text>
-            <TextInput
-              placeholder="Ex: Motor trifásico, pintura especial..."
+              placeholder="Ex: Motor trifásico, acabamento reforçado..."
               placeholderTextColor="#64748b"
               value={novaObs}
               onChangeText={setNovaObs}
@@ -530,18 +917,26 @@ export default function PedidosScreen() {
             <View className="flex-row gap-3">
               <TouchableOpacity
                 onPress={() => setModalVisible(false)}
+                disabled={salvando}
                 className={`flex-1 py-3.5 rounded-xl items-center ${
-                  isDark ? 'bg-slate-800' : 'bg-slate-100'
+                  isDark ? "bg-slate-800" : "bg-slate-100"
                 }`}
               >
                 <Text className={`font-semibold ${textoSub}`}>Cancelar</Text>
               </TouchableOpacity>
 
               <TouchableOpacity
-                onPress={handleAdicionarPedido}
+                onPress={handleSalvarPedido}
+                disabled={salvando}
                 className="flex-1 py-3.5 rounded-xl bg-blue-600 items-center"
               >
-                <Text className="font-bold text-white">Criar Pedido</Text>
+                <Text className="font-bold text-white">
+                  {salvando
+                    ? "Salvando..."
+                    : pedidoEditando
+                      ? "Atualizar Pedido"
+                      : "Criar Pedido"}
+                </Text>
               </TouchableOpacity>
             </View>
           </View>
