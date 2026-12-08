@@ -1,6 +1,7 @@
 import {
   ArrowRight,
   Calendar,
+  Check,
   ChevronDown,
   ChevronUp,
   Edit2,
@@ -11,6 +12,7 @@ import {
   Sun,
   Trash2,
   User,
+  Wrench,
   X,
 } from "lucide-react-native";
 import { useCallback, useEffect, useState } from "react";
@@ -93,6 +95,12 @@ interface Pedido {
   dataCriacao: string;
   etapa: EtapaPedido;
   observacao?: string;
+}
+
+interface ProdutoCatalogo {
+  id: number;
+  codigo?: string;
+  nome: string;
 }
 
 const COLUNAS: {
@@ -190,9 +198,7 @@ export default function PedidosScreen() {
   const [listaClientes, setListaClientes] = useState<
     { id: number; nome: string }[]
   >([]);
-  const [listaProdutos, setListaProdutos] = useState<
-    { id: number; nome: string }[]
-  >([]);
+  const [listaProdutos, setListaProdutos] = useState<ProdutoCatalogo[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [refreshing, setRefreshing] = useState<boolean>(false);
   const [salvando, setSalvando] = useState<boolean>(false);
@@ -264,16 +270,17 @@ export default function PedidosScreen() {
         })),
       );
 
-      // 3. Produtos / Máquinas
+      // 3. Produtos / Máquinas cadastradas na Web
       const { data: produtosData, error: errProdutos } = await supabase
         .from("produtos")
-        .select("id, nome")
+        .select("id, codigo, nome")
         .order("nome", { ascending: true });
 
       if (!errProdutos) {
         setListaProdutos(
           (produtosData || []).map((m: any) => ({
             id: m.id,
+            codigo: m.codigo || "",
             nome: m.nome || "Sem nome",
           })),
         );
@@ -397,7 +404,7 @@ export default function PedidosScreen() {
     if (!novaMaquina.trim() || !novoCliente.trim()) {
       Alert.alert(
         "Campos obrigatórios",
-        "Preencha o modelo da máquina e o cliente.",
+        "Selecione a máquina e o cliente do pedido.",
       );
       return;
     }
@@ -696,6 +703,7 @@ export default function PedidosScreen() {
                                     </TouchableOpacity>
                                   )}
 
+                                {/* Botão de Editar Pedido */}
                                 <TouchableOpacity
                                   onPress={() => abrirModalPedido(pedido)}
                                   className={`py-2.5 px-3 rounded-lg flex-row items-center justify-center border ${
@@ -765,7 +773,7 @@ export default function PedidosScreen() {
           behavior={Platform.OS === "ios" ? "padding" : "height"}
           className="flex-1 justify-end bg-black/60"
         >
-          <View className={`rounded-t-3xl p-6 shadow-2xl ${bgModal}`}>
+          <View className={`rounded-t-3xl p-6 shadow-2xl max-h-[90%] ${bgModal}`}>
             <View className="flex-row justify-between items-center mb-4">
               <View className="flex-row items-center">
                 <View className="bg-blue-500/15 p-2 rounded-xl mr-3">
@@ -785,160 +793,192 @@ export default function PedidosScreen() {
               </TouchableOpacity>
             </View>
 
-            <Text className={`text-sm font-semibold mb-1 ${textoSub}`}>
-              Modelo da Máquina / Produto *
-            </Text>
-            {listaProdutos.length > 0 && (
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                className="mb-2"
-              >
-                {listaProdutos.map((prod) => {
-                  const selecionado = novaMaquina === prod.nome;
-                  return (
-                    <TouchableOpacity
-                      key={prod.id}
-                      onPress={() => setNovaMaquina(prod.nome)}
-                      className={`px-3 py-1.5 rounded-full mr-2 border ${
-                        selecionado
-                          ? "bg-blue-600 border-blue-600"
-                          : isDark
-                            ? "bg-slate-800 border-slate-700"
-                            : "bg-slate-100 border-slate-200"
-                      }`}
-                    >
-                      <Text
-                        className={`text-xs font-semibold ${
-                          selecionado ? "text-white" : textoSub
+            <ScrollView
+              showsVerticalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+            >
+              {/* Seleção de Máquina cadastrada na Web */}
+              <Text className={`text-sm font-semibold mb-1.5 ${textoSub}`}>
+                Máquina Cadastrada *
+              </Text>
+              {listaProdutos.length === 0 ? (
+                <View
+                  className={`border border-dashed rounded-xl p-3.5 mb-3.5 ${
+                    isDark
+                      ? "bg-slate-800/50 border-slate-700"
+                      : "bg-slate-50 border-slate-300"
+                  }`}
+                >
+                  <Text className={`text-xs ${textoSub}`}>
+                    Nenhuma máquina cadastrada no catálogo Web ainda.
+                  </Text>
+                </View>
+              ) : (
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  className="mb-3.5"
+                >
+                  {listaProdutos.map((prod) => {
+                    const selecionado = novaMaquina === prod.nome;
+                    return (
+                      <TouchableOpacity
+                        key={prod.id}
+                        activeOpacity={0.8}
+                        onPress={() => setNovaMaquina(prod.nome)}
+                        className={`px-3.5 py-2.5 rounded-xl mr-2 border flex-row items-center ${
+                          selecionado
+                            ? "bg-blue-600 border-blue-600"
+                            : isDark
+                              ? "bg-slate-800 border-slate-700"
+                              : "bg-slate-50 border-slate-200"
                         }`}
                       >
-                        {prod.nome}
-                      </Text>
-                    </TouchableOpacity>
-                  );
-                })}
-              </ScrollView>
-            )}
-            <TextInput
-              placeholder="Selecione acima ou digite o modelo..."
-              placeholderTextColor="#64748b"
-              value={novaMaquina}
-              onChangeText={setNovaMaquina}
-              className={`border rounded-xl px-4 py-3 mb-3.5 ${bgInput}`}
-            />
+                        <Wrench
+                          size={14}
+                          color={selecionado ? "#FFFFFF" : "#3b82f6"}
+                        />
+                        <View className="ml-2">
+                          <Text
+                            className={`text-xs font-bold ${
+                              selecionado ? "text-white" : textoTitulo
+                            }`}
+                          >
+                            {prod.nome}
+                          </Text>
+                          {prod.codigo ? (
+                            <Text
+                              className={`text-[10px] ${
+                                selecionado ? "text-blue-100" : textoSub
+                              }`}
+                            >
+                              {prod.codigo}
+                            </Text>
+                          ) : null}
+                        </View>
+                        {selecionado && (
+                          <View className="ml-2">
+                            <Check size={14} color="#FFFFFF" />
+                          </View>
+                        )}
+                      </TouchableOpacity>
+                    );
+                  })}
+                </ScrollView>
+              )}
 
-            <Text className={`text-sm font-semibold mb-1 ${textoSub}`}>
-              Cliente Vinculado *
-            </Text>
-            {listaClientes.length > 0 && (
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                className="mb-2"
-              >
-                {listaClientes.map((cli) => {
-                  const selecionado = novoCliente === cli.nome;
-                  return (
-                    <TouchableOpacity
-                      key={cli.id}
-                      onPress={() => setNovoCliente(cli.nome)}
-                      className={`px-3 py-1.5 rounded-full mr-2 border ${
-                        selecionado
-                          ? "bg-blue-600 border-blue-600"
-                          : isDark
-                            ? "bg-slate-800 border-slate-700"
-                            : "bg-slate-100 border-slate-200"
-                      }`}
-                    >
-                      <Text
-                        className={`text-xs font-semibold ${
-                          selecionado ? "text-white" : textoSub
+              <Text className={`text-sm font-semibold mb-1 ${textoSub}`}>
+                Cliente Vinculado *
+              </Text>
+              {listaClientes.length > 0 && (
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  className="mb-2"
+                >
+                  {listaClientes.map((cli) => {
+                    const selecionado = novoCliente === cli.nome;
+                    return (
+                      <TouchableOpacity
+                        key={cli.id}
+                        onPress={() => setNovoCliente(cli.nome)}
+                        className={`px-3 py-1.5 rounded-full mr-2 border ${
+                          selecionado
+                            ? "bg-blue-600 border-blue-600"
+                            : isDark
+                              ? "bg-slate-800 border-slate-700"
+                              : "bg-slate-100 border-slate-200"
                         }`}
                       >
-                        {cli.nome}
-                      </Text>
-                    </TouchableOpacity>
-                  );
-                })}
-              </ScrollView>
-            )}
-            <TextInput
-              placeholder="Selecione acima ou digite o cliente..."
-              placeholderTextColor="#64748b"
-              value={novoCliente}
-              onChangeText={setNovoCliente}
-              className={`border rounded-xl px-4 py-3 mb-3.5 ${bgInput}`}
-            />
+                        <Text
+                          className={`text-xs font-semibold ${
+                            selecionado ? "text-white" : textoSub
+                          }`}
+                        >
+                          {cli.nome}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </ScrollView>
+              )}
+              <TextInput
+                placeholder="Selecione acima ou digite o cliente..."
+                placeholderTextColor="#64748b"
+                value={novoCliente}
+                onChangeText={setNovoCliente}
+                className={`border rounded-xl px-4 py-3 mb-3.5 ${bgInput}`}
+              />
 
-            <View className="flex-row gap-3 mb-3.5">
-              <View className="flex-1">
-                <Text className={`text-sm font-semibold mb-1 ${textoSub}`}>
-                  Quantidade
-                </Text>
-                <TextInput
-                  placeholder="1"
-                  placeholderTextColor="#64748b"
-                  keyboardType="numeric"
-                  value={novaQuantidade}
-                  onChangeText={setNovaQuantidade}
-                  className={`border rounded-xl px-4 py-3 ${bgInput}`}
-                />
+              <View className="flex-row gap-3 mb-3.5">
+                <View className="flex-1">
+                  <Text className={`text-sm font-semibold mb-1 ${textoSub}`}>
+                    Quantidade
+                  </Text>
+                  <TextInput
+                    placeholder="1"
+                    placeholderTextColor="#64748b"
+                    keyboardType="numeric"
+                    value={novaQuantidade}
+                    onChangeText={setNovaQuantidade}
+                    className={`border rounded-xl px-4 py-3 ${bgInput}`}
+                  />
+                </View>
+
+                <View className="flex-1">
+                  <Text className={`text-sm font-semibold mb-1 ${textoSub}`}>
+                    Valor Total (R$)
+                  </Text>
+                  <TextInput
+                    placeholder="0,00"
+                    placeholderTextColor="#64748b"
+                    keyboardType="numeric"
+                    value={novoValor}
+                    onChangeText={(texto) =>
+                      setNovoValor(formatarMoedaInput(texto))
+                    }
+                    className={`border rounded-xl px-4 py-3 ${bgInput}`}
+                  />
+                </View>
               </View>
 
-              <View className="flex-1">
-                <Text className={`text-sm font-semibold mb-1 ${textoSub}`}>
-                  Valor Total (R$)
-                </Text>
-                <TextInput
-                  placeholder="0,00"
-                  placeholderTextColor="#64748b"
-                  keyboardType="numeric"
-                  value={novoValor}
-                  onChangeText={(texto) =>
-                    setNovoValor(formatarMoedaInput(texto))
-                  }
-                  className={`border rounded-xl px-4 py-3 ${bgInput}`}
-                />
+              <Text className={`text-sm font-semibold mb-1 ${textoSub}`}>
+                Especificações / Observação
+              </Text>
+              <TextInput
+                placeholder="Ex: Motor trifásico, acabamento reforçado..."
+                placeholderTextColor="#64748b"
+                value={novaObs}
+                onChangeText={setNovaObs}
+                className={`border rounded-xl px-4 py-3 mb-6 ${bgInput}`}
+              />
+
+              <View className="flex-row gap-3 pb-2">
+                <TouchableOpacity
+                  onPress={() => setModalVisible(false)}
+                  disabled={salvando}
+                  className={`flex-1 py-3.5 rounded-xl items-center ${
+                    isDark ? "bg-slate-800" : "bg-slate-100"
+                  }`}
+                >
+                  <Text className={`font-semibold ${textoSub}`}>Cancelar</Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  onPress={handleSalvarPedido}
+                  disabled={salvando}
+                  className="flex-1 py-3.5 rounded-xl bg-blue-600 items-center"
+                >
+                  <Text className="font-bold text-white">
+                    {salvando
+                      ? "Salvando..."
+                      : pedidoEditando
+                        ? "Atualizar Pedido"
+                        : "Criar Pedido"}
+                  </Text>
+                </TouchableOpacity>
               </View>
-            </View>
-
-            <Text className={`text-sm font-semibold mb-1 ${textoSub}`}>
-              Especificações / Observação
-            </Text>
-            <TextInput
-              placeholder="Ex: Motor trifásico, acabamento reforçado..."
-              placeholderTextColor="#64748b"
-              value={novaObs}
-              onChangeText={setNovaObs}
-              className={`border rounded-xl px-4 py-3 mb-6 ${bgInput}`}
-            />
-
-            <View className="flex-row gap-3">
-              <TouchableOpacity
-                onPress={() => setModalVisible(false)}
-                disabled={salvando}
-                className={`flex-1 py-3.5 rounded-xl items-center ${
-                  isDark ? "bg-slate-800" : "bg-slate-100"
-                }`}
-              >
-                <Text className={`font-semibold ${textoSub}`}>Cancelar</Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                onPress={handleSalvarPedido}
-                disabled={salvando}
-                className="flex-1 py-3.5 rounded-xl bg-blue-600 items-center"
-              >
-                <Text className="font-bold text-white">
-                  {salvando
-                    ? "Salvando..."
-                    : pedidoEditando
-                      ? "Atualizar Pedido"
-                      : "Criar Pedido"}
-                </Text>
-              </TouchableOpacity>
-            </View>
+            </ScrollView>
           </View>
         </KeyboardAvoidingView>
       </Modal>
