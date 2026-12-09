@@ -84,8 +84,12 @@ export function PedidoFormModal({
   // O formulário começa preenchido com o pedido em edição (ou vazio).
   // A tela pai troca a `key` a cada abertura, então o estado sempre recomeça daqui.
   const [produto, setProduto] = useState(pedido?.maquina ?? "");
-  const [produtoLivre, setProdutoLivre] = useState(
-    () => !!pedido && !produtos.some((p) => p.nome === pedido.maquina),
+  // Produto só pode vir da tabela `produtos`. Um pedido antigo com produto digitado
+  // à mão continua aparecendo como opção ao editar, para não perder o valor.
+  const [opcoesProduto] = useState<Opcao[]>(() =>
+    pedido && !produtos.some((p) => p.nome === pedido.maquina)
+      ? [{ id: -1, nome: pedido.maquina }, ...produtos]
+      : produtos,
   );
   const [cliente, setCliente] = useState(pedido?.cliente ?? "");
   const [quantidade, setQuantidade] = useState(pedido?.quantidade || 1);
@@ -116,8 +120,6 @@ export function PedidoFormModal({
     campo: isDark
       ? "bg-slate-800 border-slate-700 text-white"
       : "bg-slate-50 border-slate-200 text-slate-900",
-    chip: isDark ? "bg-slate-800 border-slate-700" : "bg-slate-100 border-slate-200",
-    chipTexto: isDark ? "text-slate-300" : "text-slate-600",
     icone: isDark ? "#cbd5e1" : "#475569",
   };
 
@@ -252,7 +254,7 @@ export function PedidoFormModal({
           >
             {/* Produto */}
             {rotulo("Produto")}
-            {produtos.length > 0 && (
+            {opcoesProduto.length > 0 ? (
               <ScrollView
                 horizontal
                 showsHorizontalScrollIndicator={false}
@@ -260,15 +262,12 @@ export function PedidoFormModal({
                 className="mb-2 -mx-6"
                 contentContainerStyle={{ paddingHorizontal: 24 }}
               >
-                {produtos.map((p) => {
-                  const ativo = !produtoLivre && produto === p.nome;
+                {opcoesProduto.map((p) => {
+                  const ativo = produto === p.nome;
                   return (
                     <TouchableOpacity
                       key={p.id}
-                      onPress={() => {
-                        setProdutoLivre(false);
-                        setProduto(p.nome);
-                      }}
+                      onPress={() => setProduto(p.nome)}
                       className={`px-3.5 py-2 rounded-full mr-2 border ${
                         ativo ? "bg-blue-600 border-blue-600" : "bg-blue-500/10 border-blue-500/25"
                       }`}
@@ -283,32 +282,11 @@ export function PedidoFormModal({
                     </TouchableOpacity>
                   );
                 })}
-                <TouchableOpacity
-                  onPress={() => {
-                    setProdutoLivre(true);
-                    setProduto("");
-                  }}
-                  className={`px-3.5 py-2 rounded-full border ${
-                    produtoLivre ? "bg-blue-600 border-blue-600" : cores.chip
-                  }`}
-                >
-                  <Text
-                    className={`text-sm font-semibold ${produtoLivre ? "text-white" : cores.chipTexto}`}
-                  >
-                    Outro
-                  </Text>
-                </TouchableOpacity>
               </ScrollView>
-            )}
-            {(produtoLivre || produtos.length === 0) && (
-              <TextInput
-                placeholder="Nome do produto"
-                placeholderTextColor="#94a3b8"
-                value={produto}
-                onChangeText={setProduto}
-                autoFocus={produtoLivre && !pedido}
-                className={`border rounded-xl px-4 py-3 mb-2 ${cores.campo}`}
-              />
+            ) : (
+              <Text className={`text-sm mb-2 ${cores.rotulo}`}>
+                Nenhum produto cadastrado. Cadastre na aba Máquinas.
+              </Text>
             )}
 
             {/* Cliente */}
