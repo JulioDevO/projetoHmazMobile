@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useContext } from 'react';
+﻿import React, { useState } from 'react';
 import {
   View,
   Text,
@@ -6,6 +6,7 @@ import {
   TouchableOpacity,
   KeyboardAvoidingView,
   Platform,
+  ActivityIndicator,
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import {
@@ -16,70 +17,38 @@ import {
   Sun,
   Moon,
 } from 'lucide-react-native';
-import * as AuthModule from '../context/AuthContext';
-
-// --- SINCRONIZADOR GLOBAL DE TEMA (CLARO / ESCURO) ---
-const globalTheme = globalThis as unknown as {
-  __hmazIsDark?: boolean;
-  __hmazListeners?: Set<(val: boolean) => void>;
-};
-if (!globalTheme.__hmazListeners) {
-  globalTheme.__hmazListeners = new Set();
-}
-
-function useGlobalTheme() {
-  const [isDark, setIsDark] = useState<boolean>(!!globalTheme.__hmazIsDark);
-
-  useEffect(() => {
-    const listener = (novoValor: boolean) => setIsDark(novoValor);
-    globalTheme.__hmazListeners!.add(listener);
-    setIsDark(!!globalTheme.__hmazIsDark);
-    return () => {
-      globalTheme.__hmazListeners!.delete(listener);
-    };
-  }, []);
-
-  const toggleTheme = () => {
-    const novoValor = !globalTheme.__hmazIsDark;
-    globalTheme.__hmazIsDark = novoValor;
-    globalTheme.__hmazListeners!.forEach((fn) => fn(novoValor));
-  };
-
-  return { isDark, toggleTheme };
-}
-// -----------------------------------------------------
+import { useAuth } from '../context/AuthContext';
+import { useGlobalTheme } from '../hooks/use-hmaz-theme';
 
 export default function LoginScreen() {
   const router = useRouter();
   const { isDark, toggleTheme } = useGlobalTheme();
+  const { signIn } = useAuth();
 
-  const authHook = (AuthModule as any).useAuth;
-  const authContextObj = (AuthModule as any).AuthContext || (AuthModule as any).default;
-  const auth = authHook ? authHook() : authContextObj ? useContext(authContextObj) : null;
-
-  // Campos iniciam vazios para exigir digitação (mesmo que mockada)
   const [email, setEmail] = useState('');
   const [senha, setSenha] = useState('');
   const [erro, setErro] = useState('');
+  const [entrando, setEntrando] = useState(false);
 
-  const handleLogin = () => {
+  const handleLogin = async () => {
     if (!email.trim() || !senha.trim()) {
-      setErro('Por favor, informe um e-mail e uma palavra-passe para entrar.');
+      setErro('Por favor, informe o e-mail e a senha para entrar.');
       return;
     }
 
     setErro('');
-
-    // Ativa a sessão no AuthContext (caso exista)
-    if (auth) {
-      if (typeof auth.signIn === 'function') auth.signIn(email, senha);
-      else if (typeof auth.login === 'function') auth.login(email, senha);
-      else if (typeof auth.devLogin === 'function') auth.devLogin();
-      else if (typeof auth.setSigned === 'function') auth.setSigned(true);
+    setEntrando(true);
+    try {
+      await signIn(email, senha);
+      router.replace('/(expo)');
+    } catch (err: any) {
+      const msg = err?.message?.includes('Invalid login credentials')
+        ? 'E-mail ou senha incorretos.'
+        : err?.message || 'Não foi possível realizar o login.';
+      setErro(msg);
+    } finally {
+      setEntrando(false);
     }
-
-    // Redireciona para a pasta correta do projeto: /(expo)
-    router.replace('/(expo)');
   };
 
   const bgTela = isDark ? 'bg-slate-950' : 'bg-slate-100';
@@ -145,7 +114,7 @@ export default function LoginScreen() {
           <TextInput
             value={email}
             onChangeText={setEmail}
-            placeholder="Ex: admin@hmaz.com.br"
+            placeholder="Ex: admin@hmaz.com"
             placeholderTextColor="#64748b"
             autoCapitalize="none"
             keyboardType="email-address"
@@ -171,12 +140,21 @@ export default function LoginScreen() {
         <TouchableOpacity
           activeOpacity={0.85}
           onPress={handleLogin}
-          className="bg-blue-600 py-3.5 rounded-xl flex-row items-center justify-center shadow-md"
+          disabled={entrando}
+          className={`py-3.5 rounded-xl flex-row items-center justify-center shadow-md ${
+            entrando ? 'bg-blue-400' : 'bg-blue-600'
+          }`}
         >
-          <Text className="text-white font-bold text-base mr-2">
-            Entrar no Sistema
-          </Text>
-          <ArrowRight size={18} color="#FFFFFF" />
+          {entrando ? (
+            <ActivityIndicator color="#FFFFFF" />
+          ) : (
+            <>
+              <Text className="text-white font-bold text-base mr-2">
+                Entrar no Sistema
+              </Text>
+              <ArrowRight size={18} color="#FFFFFF" />
+            </>
+          )}
         </TouchableOpacity>
       </View>
     </KeyboardAvoidingView>

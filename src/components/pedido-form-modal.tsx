@@ -82,6 +82,9 @@ export function PedidoFormModal({
   onClienteCriado,
 }: Props) {
   const [produto, setProduto] = useState(pedido?.maquina ?? "");
+  const [listaProdutosAberta, setListaProdutosAberta] = useState(false);
+  const [buscaProduto, setBuscaProduto] = useState("");
+
   const [cliente, setCliente] = useState(pedido?.cliente ?? "");
   const [quantidade, setQuantidade] = useState(pedido?.quantidade || 1);
   const [valor, setValor] = useState(() =>
@@ -111,6 +114,16 @@ export function PedidoFormModal({
       ? "bg-slate-800 border-slate-700 text-white"
       : "bg-slate-50 border-slate-200 text-slate-900",
     icone: isDark ? "#cbd5e1" : "#475569",
+  };
+
+  const produtosFiltrados = buscaProduto
+    ? produtos.filter((p) => normalizar(p.nome).includes(normalizar(buscaProduto)))
+    : produtos;
+
+  const selecionarProduto = (nome: string) => {
+    setProduto(nome);
+    setListaProdutosAberta(false);
+    setBuscaProduto("");
   };
 
   const clientesFiltrados = busca
@@ -241,42 +254,93 @@ export function PedidoFormModal({
             keyboardShouldPersistTaps="handled"
             contentContainerStyle={{ paddingHorizontal: 24, paddingBottom: 12 }}
           >
-            {/* Produto / Máquina (apenas catálogo do banco) */}
+            {/* Máquina / Produto (menu suspenso exclusivo do catálogo do banco) */}
             {rotulo("Máquina / Produto")}
-            {produtos.length > 0 ? (
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                keyboardShouldPersistTaps="handled"
-                className="mb-2 -mx-6"
-                contentContainerStyle={{ paddingHorizontal: 24 }}
+            <TouchableOpacity
+              onPress={() => {
+                setListaProdutosAberta((v) => !v);
+                setListaClientesAberta(false);
+              }}
+              accessibilityRole="combobox"
+              accessibilityState={{ expanded: listaProdutosAberta }}
+              className={`flex-row items-center justify-between border rounded-xl px-4 py-3 ${cores.campo}`}
+            >
+              <Text
+                className={`text-base ${
+                  produto ? (isDark ? "text-white" : "text-slate-900") : "text-slate-400"
+                }`}
+                numberOfLines={1}
               >
-                {produtos.map((p) => {
-                  const ativo = produto === p.nome;
-                  return (
-                    <TouchableOpacity
-                      key={p.id}
-                      onPress={() => setProduto(p.nome)}
-                      className={`px-3.5 py-2 rounded-full mr-2 border ${
-                        ativo ? "bg-blue-600 border-blue-600" : "bg-blue-500/10 border-blue-500/25"
-                      }`}
-                    >
-                      <Text
-                        className={`text-sm font-semibold ${
-                          ativo ? "text-white" : isDark ? "text-blue-300" : "text-blue-700"
-                        }`}
-                      >
-                        {p.nome}
-                      </Text>
-                    </TouchableOpacity>
-                  );
-                })}
-              </ScrollView>
-            ) : (
-              <View className={`border rounded-xl px-4 py-3 mb-2 ${cores.campo}`}>
-                <Text className={`text-sm ${cores.rotulo}`}>
-                  Nenhuma máquina cadastrada no sistema Web.
-                </Text>
+                {produto || "Selecionar máquina / produto"}
+              </Text>
+              {listaProdutosAberta ? (
+                <ChevronUp size={18} color={cores.icone} />
+              ) : (
+                <ChevronDown size={18} color={cores.icone} />
+              )}
+            </TouchableOpacity>
+
+            {listaProdutosAberta && (
+              <View
+                className={`mt-2 rounded-xl border overflow-hidden ${
+                  isDark ? "border-slate-700 bg-slate-800" : "border-slate-200 bg-white"
+                }`}
+              >
+                {produtos.length > 6 && (
+                  <View
+                    className={`flex-row items-center px-3 border-b ${
+                      isDark ? "border-slate-700" : "border-slate-100"
+                    }`}
+                  >
+                    <Search size={15} color="#94a3b8" />
+                    <TextInput
+                      placeholder="Buscar máquina"
+                      placeholderTextColor="#94a3b8"
+                      value={buscaProduto}
+                      onChangeText={setBuscaProduto}
+                      className={`flex-1 px-2 py-2.5 ${isDark ? "text-white" : "text-slate-900"}`}
+                    />
+                  </View>
+                )}
+                <ScrollView
+                  nestedScrollEnabled
+                  keyboardShouldPersistTaps="handled"
+                  style={{ maxHeight: 220 }}
+                >
+                  {produtosFiltrados.length === 0 ? (
+                    <Text className={`text-sm px-4 py-3 ${cores.rotulo}`}>
+                      {produtos.length === 0
+                        ? "Nenhuma máquina cadastrada no sistema Web"
+                        : "Nenhuma máquina encontrada"}
+                    </Text>
+                  ) : (
+                    produtosFiltrados.map((p) => {
+                      const ativo = p.nome === produto;
+                      return (
+                        <TouchableOpacity
+                          key={p.id}
+                          onPress={() => selecionarProduto(p.nome)}
+                          className={`flex-row items-center justify-between px-4 py-3 ${
+                            ativo ? "bg-blue-500/10" : ""
+                          }`}
+                        >
+                          <Text
+                            className={`text-base ${
+                              ativo
+                                ? "text-blue-600 font-semibold"
+                                : isDark
+                                  ? "text-slate-200"
+                                  : "text-slate-800"
+                            }`}
+                          >
+                            {p.nome}
+                          </Text>
+                          {ativo && <Check size={16} color="#2563eb" />}
+                        </TouchableOpacity>
+                      );
+                    })
+                  )}
+                </ScrollView>
               </View>
             )}
 
@@ -289,6 +353,7 @@ export function PedidoFormModal({
                 onPress={() => {
                   setNovoClienteAberto((v) => !v);
                   setListaClientesAberta(false);
+                  setListaProdutosAberta(false);
                 }}
                 className="flex-row items-center px-2.5 py-1 rounded-full bg-blue-500/10"
               >
@@ -343,7 +408,10 @@ export function PedidoFormModal({
             ) : (
               <>
                 <TouchableOpacity
-                  onPress={() => setListaClientesAberta((v) => !v)}
+                  onPress={() => {
+                    setListaClientesAberta((v) => !v);
+                    setListaProdutosAberta(false);
+                  }}
                   accessibilityRole="combobox"
                   accessibilityState={{ expanded: listaClientesAberta }}
                   className={`flex-row items-center justify-between border rounded-xl px-4 py-3 ${cores.campo}`}
