@@ -23,36 +23,8 @@ import {
 } from 'lucide-react-native';
 import * as AuthModule from '../../context/AuthContext';
 import { supabase } from '../../lib/supabase';
+import { useGlobalTheme } from '../../hooks/use-hmaz-theme';
 
-// --- SINCRONIZADOR GLOBAL DE TEMA (CLARO / ESCURO) ---
-const globalTheme = globalThis as unknown as {
-  __hmazIsDark?: boolean;
-  __hmazListeners?: Set<(val: boolean) => void>;
-};
-if (!globalTheme.__hmazListeners) {
-  globalTheme.__hmazListeners = new Set();
-}
-
-function useGlobalTheme() {
-  const [isDark, setIsDark] = useState<boolean>(!!globalTheme.__hmazIsDark);
-
-  useEffect(() => {
-    const listener = (novoValor: boolean) => setIsDark(novoValor);
-    globalTheme.__hmazListeners!.add(listener);
-    setIsDark(!!globalTheme.__hmazIsDark);
-    return () => {
-      globalTheme.__hmazListeners!.delete(listener);
-    };
-  }, []);
-
-  const toggleTheme = () => {
-    const novoValor = !globalTheme.__hmazIsDark;
-    globalTheme.__hmazIsDark = novoValor;
-    globalTheme.__hmazListeners!.forEach((fn) => fn(novoValor));
-  };
-
-  return { isDark, toggleTheme };
-}
 
 type EtapaPedido = 'A Fazer' | 'Em Produção' | 'Revisão' | 'Concluído' | 'Descartado';
 
@@ -227,7 +199,7 @@ export default function DashboardScreen() {
     <View className={`flex-1 ${bgTela}`}>
       <ScrollView
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ paddingBottom: 40 }}
+        contentContainerStyle={{ paddingBottom: 130 }}
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#3b82f6" />
         }
