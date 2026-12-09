@@ -1,28 +1,56 @@
-import { createContext, useContext, useState } from 'react';
+﻿import { createContext, useContext, useEffect, useState } from 'react';
+import { Session, User } from '@supabase/supabase-js';
 import { supabase } from '../lib/supabase';
 
-const AuthContext = createContext<any>(null);
+type AuthContextType = {
+  user: User | null;
+  session: Session | null;
+  loading: boolean;
+  signIn: (email: string, password: string) => Promise<void>;
+  logout: () => Promise<void>;
+};
+
+const AuthContext = createContext<AuthContextType>({} as AuthContextType);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
-  const [user, setUser] = useState<any>(null);
-  const [loading, setLoading] = useState(false); // Mantemos false para não bloquear na Web
+  const [user, setUser] = useState<User | null>(null);
+  const [session, setSession] = useState<Session | null>(null);
+  const [loading, setLoading] = useState(true);
 
-  // --- Função Falsa para Desenvolvimento ---
-  const devLogin = () => {
-    setUser({
-      id: '999',
-      email: 'admin@grupohmaz.com',
-      nome: 'Júlio César',
-      role: 'Administrador'
+  useEffect(() => {
+    supabase.auth.getSession().then(({ data: { session } }) => {
+      setSession(session);
+      setUser(session?.user ?? null);
+      setLoading(false);
     });
+
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+      setSession(session);
+      setUser(session?.user ?? null);
+      setLoading(false);
+    });
+
+    return () => subscription.unsubscribe();
+  }, []);
+
+  const signIn = async (email: string, password: string) => {
+    const { data, error } = await supabase.auth.signInWithPassword({
+      email: email.trim(),
+      password,
+    });
+    if (error) throw error;
+    setSession(data.session);
+    setUser(data.user);
   };
 
   const logout = async () => {
+    await supabase.auth.signOut();
+    setSession(null);
     setUser(null);
   };
 
   return (
-    <AuthContext.Provider value={{ user, loading, logout, devLogin }}>
+    <AuthContext.Provider value={{ user, session, loading, signIn, logout }}>
       {children}
     </AuthContext.Provider>
   );
