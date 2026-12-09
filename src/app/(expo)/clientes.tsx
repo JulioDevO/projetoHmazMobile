@@ -25,36 +25,8 @@ import {
   View,
 } from "react-native";
 import { supabase } from "../../lib/supabase";
+import { useGlobalTheme } from "../../hooks/use-hmaz-theme";
 
-// --- SINCRONIZADOR GLOBAL DE TEMA (CLARO / ESCURO) ---
-const globalTheme = globalThis as unknown as {
-  __hmazIsDark?: boolean;
-  __hmazListeners?: Set<(val: boolean) => void>;
-};
-if (!globalTheme.__hmazListeners) {
-  globalTheme.__hmazListeners = new Set();
-}
-
-function useGlobalTheme() {
-  const [isDark, setIsDark] = useState<boolean>(!!globalTheme.__hmazIsDark);
-
-  useEffect(() => {
-    const listener = (novoValor: boolean) => setIsDark(novoValor);
-    globalTheme.__hmazListeners!.add(listener);
-    setIsDark(!!globalTheme.__hmazIsDark);
-    return () => {
-      globalTheme.__hmazListeners!.delete(listener);
-    };
-  }, []);
-
-  const toggleTheme = () => {
-    const novoValor = !globalTheme.__hmazIsDark;
-    globalTheme.__hmazIsDark = novoValor;
-    globalTheme.__hmazListeners!.forEach((fn) => fn(novoValor));
-  };
-
-  return { isDark, toggleTheme };
-}
 
 function formatarCpfCnpj(valor: string): string {
   const numeros = valor.replace(/\D/g, "").slice(0, 14);
@@ -316,7 +288,7 @@ export default function ClientesScreen() {
         </View>
       ) : (
         <ScrollView
-          contentContainerStyle={{ padding: 16, paddingBottom: 100 }}
+          contentContainerStyle={{ padding: 16, paddingBottom: 150 }}
           showsVerticalScrollIndicator={false}
           refreshControl={
             <RefreshControl
@@ -414,7 +386,7 @@ export default function ClientesScreen() {
       <TouchableOpacity
         activeOpacity={0.9}
         onPress={() => abrirModal()}
-        className="absolute bottom-6 right-6 w-14 h-14 bg-blue-600 rounded-full items-center justify-center shadow-lg elevation-5"
+        className="absolute bottom-28 right-6 w-14 h-14 bg-blue-600 rounded-full items-center justify-center shadow-lg elevation-5"
       >
         <Plus color="#FFFFFF" size={28} />
       </TouchableOpacity>
